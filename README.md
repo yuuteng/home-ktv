@@ -4,6 +4,28 @@
 
 只为自己家的电视做的，不上架任何应用商店。
 
+## 截图
+
+都是在真机上截的：TCL 电视（Android 14）和手机浏览器。
+
+### 电视
+
+| 待机：扫码点歌 | 播放中 | 按菜单键看队列 |
+| --- | --- | --- |
+| ![电视待机页](docs/images/tv-idle.jpg) | ![电视播放中](docs/images/tv-playing.jpg) | ![电视队列面板](docs/images/tv-queue.jpg) |
+
+播放时画面上只留歌名、进度和左下角的二维码。"下一首"只在有人点歌和这首快唱完时出现，不挡歌词。
+
+### 手机
+
+| 点歌首页 | 搜索 | 试看 |
+| --- | --- | --- |
+| ![点歌首页](docs/images/phone-home.jpg) | ![搜索结果](docs/images/phone-search.jpg) | ![试看](docs/images/phone-preview.jpg) |
+
+| 歌手 | 已点 | 遥控 |
+| --- | --- | --- |
+| ![歌手页](docs/images/phone-artists.jpg) | ![已点队列](docs/images/phone-queue.jpg) | ![遥控](docs/images/phone-remote.jpg) |
+
 ## 功能
 
 - 电视待机页显示二维码，手机连同一个 Wi-Fi 扫码即可点歌，不用装应用、不用注册。
