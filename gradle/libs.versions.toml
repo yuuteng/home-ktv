@@ -6,7 +6,8 @@ serialization = "1.13.0"
 ktor = "3.6.3"
 newpipe = "v0.27.2"
 composeBom = "2025.12.01"
-tvMaterial = "1.0.1"
+lifecycle = "2.9.4"
+desugar = "2.1.5"
 activityCompose = "1.11.0"
 coreKtx = "1.17.0"
 media3 = "1.9.5"
@@ -30,8 +31,8 @@ newpipe-extractor = { module = "com.github.teamnewpipe:NewPipeExtractor", versio
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
-compose-ui-text-google-fonts = { module = "androidx.compose.ui:ui-text-google-fonts" }
-tv-material = { module = "androidx.tv:tv-material", version.ref = "tvMaterial" }
+lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+desugar-nio = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
