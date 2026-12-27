@@ -81,7 +81,8 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
      * only when complete.
      */
     suspend fun download(videoId: String, dir: File, onProgress: (Int) -> Unit) = coroutineScope {
-        val streams = resolve(videoId)
+        val first = resolve(videoId)
+        val addresses = Addresses(videoId, first)
         val done = AtomicLong()
         val total = AtomicLong()
         val known = java.util.concurrent.atomic.AtomicInteger()
@@ -91,11 +92,34 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
             if (known.get() == 2 && all > 0) onProgress((done.get() * 100 / all).toInt().coerceIn(0, 99))
         }
         val onSize: (Long) -> Unit = { size -> total.addAndGet(size); known.incrementAndGet() }
-        val video = async { fetch(streams.video, File(dir, "$videoId.f${streams.video.itag}.${streams.video.ext}"), done, onSize, report) }
-        val audio = async { fetch(streams.audio, File(dir, "$videoId.f${streams.audio.itag}.${streams.audio.ext}"), done, onSize, report) }
+        val video = async { fetch(addresses, true, File(dir, "$videoId.f${first.video.itag}.${first.video.ext}"), done, onSize, report) }
+        val audio = async { fetch(addresses, false, File(dir, "$videoId.f${first.audio.itag}.${first.audio.ext}"), done, onSize, report) }
         video.await()
         audio.await()
         onProgress(100)
+    }
+
+    /**
+     * The addresses a download is using. YouTube sometimes starts answering 403 for an address
+     * part-way through a file; a new lookup gives addresses that work, and the download carries
+     * on from where it was instead of starting over or falling back to yt-dlp.
+     */
+    private inner class Addresses(private val videoId: String, first: SongStreams) {
+        @Volatile private var current = first
+        private val lock = Mutex()
+        private var lookups = 0
+
+        fun url(video: Boolean) = if (video) current.video.url else current.audio.url
+
+        /** Looks the song up again, unless another piece already did so since [bad] was read. */
+        suspend fun replace(bad: String, video: Boolean) = lock.withLock {
+            if (url(video) != bad) return@withLock
+            if (++lookups > MAX_LOOKUPS) error("still refused after $MAX_LOOKUPS new lookups")
+            val fresh = resolve(videoId)
+            // A different quality would not continue the same file.
+            check(fresh.video.itag == current.video.itag && fresh.audio.itag == current.audio.itag) { "the available streams changed" }
+            current = fresh
+        }
     }
 
     /** H.264 first: every TV decodes it in hardware. Then anything else up to the height limit. */
@@ -122,20 +146,20 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
      * YouTube slows a plain whole-file request down to roughly playback speed, but serves ranged
      * requests of a few megabytes at full speed. So the file is fetched in pieces, a few at once.
      */
-    private suspend fun fetch(stream: StreamChoice, target: File, done: AtomicLong, onSize: (Long) -> Unit, report: (Long) -> Unit) {
+    private suspend fun fetch(addresses: Addresses, video: Boolean, target: File, done: AtomicLong, onSize: (Long) -> Unit, report: (Long) -> Unit) {
         val part = File(target.path + ".part")
         try {
             withContext(Dispatchers.IO) {
                 target.parentFile?.mkdirs()
                 RandomAccessFile(part, "rw").use { file ->
-                    val size = piece(stream.url, 0, CHUNK - 1, file, done, report)
+                    val size = piece(addresses, video, 0, CHUNK - 1, file, done, report)
                     onSize(size)
                     val gate = Semaphore(PARALLEL)
                     coroutineScope {
                         var from = CHUNK
                         while (from < size) {
                             val start = from
-                            launch { gate.withPermit { piece(stream.url, start, minOf(start + CHUNK, size) - 1, file, done, report) } }
+                            launch { gate.withPermit { piece(addresses, video, start, minOf(start + CHUNK, size) - 1, file, done, report) } }
                             from += CHUNK
                         }
                     }
@@ -149,15 +173,16 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
     }
 
     /** Fetches bytes [from]..[to] into [file] and returns the size of the whole stream. */
-    private suspend fun piece(url: String, from: Long, to: Long, file: RandomAccessFile, done: AtomicLong, report: (Long) -> Unit): Long {
+    private suspend fun piece(addresses: Addresses, video: Boolean, from: Long, to: Long, file: RandomAccessFile, done: AtomicLong, report: (Long) -> Unit): Long {
         var lastError: Exception? = null
-        repeat(3) {
+        repeat(PIECE_TRIES) { attempt ->
             coroutineContext.ensureActive()
+            val url = addresses.url(video)
             var written = 0L
             val conn = URI(url).toURL().openConnection() as HttpURLConnection
             try {
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 20_000
+                conn.connectTimeout = 8_000
+                conn.readTimeout = 8_000
                 conn.setRequestProperty("Range", "bytes=$from-$to")
                 val code = conn.responseCode
                 if (code != 206) error("HTTP $code for bytes $from-$to")
@@ -187,6 +212,9 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
             } finally {
                 conn.disconnect()
             }
+            // First just ask again; if that also fails, the address itself has gone bad.
+            kotlinx.coroutines.delay(300L * (attempt + 1))
+            if (attempt >= 1) addresses.replace(url, video)
         }
         throw lastError ?: IllegalStateException("download failed")
     }
@@ -194,6 +222,8 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
     private companion object {
         const val CHUNK = 1L * 1024 * 1024
         const val PARALLEL = 4
+        const val PIECE_TRIES = 6
+        const val MAX_LOOKUPS = 4
         const val PREVIEW_TTL_MS = 30 * 60 * 1000L
         /** A "fresh" lookup still reuses one made moments ago by the other half of the same preview. */
         const val FRESH_MS = 2_000L

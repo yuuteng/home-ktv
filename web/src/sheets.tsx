@@ -56,9 +56,10 @@ export function NicknameSheet({ current, onSave, onClose }: { current: string; o
  * version before queueing it. YouTube serves the two as separate files, so a silent <video>
  * runs beside an <audio> element whose own controls play, pause and scrub both.
  *
- * The picture is the slow one. Whenever it is not ready (at the start, after scrubbing, when
- * it runs out of data) the sound is held back until it is, so the two never drift apart and
- * the singer never listens to a black box.
+ * The picture is the slow one, so at the start and after scrubbing the sound is held back
+ * until the picture is ready. Once the sound is running it is never touched again: any
+ * interruption of sound is heard at once, while the picture can catch up unnoticed by playing
+ * a few percent faster or slower.
  */
 function Preview({ song }: { song: Song }) {
   const [state, setState] = useState<"idle" | "on" | "error">("idle");
@@ -68,8 +69,6 @@ function Preview({ song }: { song: Song }) {
   const audio = useRef<HTMLAudioElement>(null);
   /** True while this code, not the singer, has paused the sound to wait for the picture. */
   const held = useRef(false);
-  /** True while this code, not the singer, is moving the sound's position. */
-  const nudging = useRef(false);
   /** True from the opening tap until its own "play" event has passed; that one is not the singer's. */
   const opening = useRef(false);
   const giveUp = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -87,10 +86,6 @@ function Preview({ song }: { song: Song }) {
     held.current = false;
     clearTimeout(giveUp.current);
     setLoading(false);
-    if (v.readyState >= 2 && Math.abs(a.currentTime - v.currentTime) > 0.25) {
-      nudging.current = true;
-      a.currentTime = v.currentTime;
-    }
     v.play().catch(() => {});
     a.play().catch(() => {});
   };
@@ -116,14 +111,21 @@ function Preview({ song }: { song: Song }) {
     const timer = setInterval(() => {
       const a = audio.current;
       const v = video.current;
-      if (!a || !v || a.paused || held.current || v.readyState < 3) return;
+      if (!a || !v || a.paused || held.current || v.readyState < 2 || v.seeking) return;
       if (v.paused) v.play().catch(() => {});
-      // Moving the sound is instant; moving the picture would make it load again.
-      if (Math.abs(v.currentTime - a.currentTime) > 0.35) {
-        nudging.current = true;
-        a.currentTime = v.currentTime;
+      const ahead = v.currentTime - a.currentTime;
+      if (Math.abs(ahead) > 1.5) {
+        // Too far apart to close by speed alone: jump the picture a little past the sound.
+        v.playbackRate = 1;
+        v.currentTime = a.currentTime + 0.2;
+      } else if (Math.abs(ahead) > 0.08) {
+        // Gentle when nearly there, firmer when clearly off; neither is visible on lyrics.
+        const step = Math.abs(ahead) > 0.3 ? 0.12 : 0.06;
+        v.playbackRate = ahead > 0 ? 1 - step : 1 + step;
+      } else {
+        v.playbackRate = 1;
       }
-    }, 1000);
+    }, 500);
     return () => clearInterval(timer);
   }, [state]);
 
@@ -165,7 +167,6 @@ function Preview({ song }: { song: Song }) {
             onCanPlay={pictureReady}
             onPlaying={pictureReady}
             onSeeked={pictureReady}
-            onWaiting={() => !audio.current?.paused && hold()}
             onError={fail}
             onClick={() => (audio.current?.paused ? audio.current?.play() : audio.current?.pause())}
           />
@@ -194,10 +195,6 @@ function Preview({ song }: { song: Song }) {
           }}
           onPause={() => !held.current && video.current?.pause()}
           onSeeked={() => {
-            if (nudging.current) {
-              nudging.current = false;
-              return;
-            }
             const a = audio.current;
             const v = video.current;
             if (!a || !v) return;

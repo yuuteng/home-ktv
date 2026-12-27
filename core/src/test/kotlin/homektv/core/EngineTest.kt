@@ -95,9 +95,9 @@ class EngineTest {
         assertEquals(b.videoId, player.playing)
     }
 
-    @Test fun `the current song downloads alone and then the next two are fetched ahead`() = runTest {
+    @Test fun `the current song downloads alone, then the whole queue two at a time`() = runTest {
         provider.manual = true
-        val e = engine(prefetch = 2)
+        val e = engine(prefetch = 30)
         listOf(a, b, c, d).forEach { e.add(it, "x") }; runCurrent()
         assertEquals(listOf(a.videoId), provider.calls)
         assertEquals(Phase.PREPARING, e.state.value.now?.phase)
@@ -107,6 +107,11 @@ class EngineTest {
         assertEquals(ItemStatus.PREPARING, e.state.value.queue[0].status)
         assertEquals(ItemStatus.QUEUED, e.state.value.queue[2].status)
         assertEquals(setOf(a, b, c, d).map { it.videoId }.toSet(), provider.retained)
+        // When one finishes, the next waiting song starts, until all of them are on disk.
+        provider.finish(b); runCurrent()
+        assertEquals(setOf(a, b, c, d).map { it.videoId }.toSet(), provider.calls.toSet())
+        provider.finish(c); provider.finish(d); runCurrent()
+        assertTrue(e.state.value.queue.all { it.status == ItemStatus.READY })
     }
 
     @Test fun `a song that cannot be downloaded is skipped with a notice`() = runTest {

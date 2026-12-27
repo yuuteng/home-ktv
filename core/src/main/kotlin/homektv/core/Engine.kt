@@ -28,11 +28,13 @@ class Engine(
     private val provider: MediaProvider,
     private val player: Player,
     private val store: Store,
-    private val prefetch: Int = 2,
+    private val prefetch: Int = 30,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     private val newId: () -> String = { UUID.randomUUID().toString().take(8) },
     private val random: Random = Random.Default,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** How many waiting songs download at the same time. More would only split the connection. */
+    private val parallelDownloads: Int = 2,
 ) : PlayerListener {
 
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
@@ -192,8 +194,8 @@ class Engine(
 
     /**
      * Moves things forward after any change: promotes the next song when nothing is current,
-     * starts playback once the current song is on disk, and then keeps the next [prefetch]
-     * songs downloading in the background.
+     * starts playback once the current song is on disk, and then downloads the waiting songs
+     * (the first [prefetch] of them) in the background, [parallelDownloads] at a time.
      */
     private fun pump(persist: Boolean = false) {
         if (_state.value.now == null) {
@@ -220,7 +222,10 @@ class Engine(
         // The song people are waiting for gets the whole connection: the next ones only start
         // downloading once it is playing.
         if (_state.value.now?.phase != Phase.PREPARING) {
+            // In queue order, a couple at a time, until every waiting song is on the TV. Whoever
+            // is next never has to wait for a download when the song before them ends.
             for (item in _state.value.queue.take(prefetch)) {
+                if (jobs.size >= parallelDownloads) break
                 if (item.song.videoId !in failed) ensurePreparing(item.song)
             }
         }

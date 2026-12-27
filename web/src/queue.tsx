@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import { Header, type Ctx } from "./app";
 import { Icon } from "./icons";
-import { Bar } from "./songs";
-import type { QueueItem } from "./types";
+import { Bar, SongRow } from "./songs";
+import type { QueueItem, Song } from "./types";
 import { dropIndex, formatTime, shiftFor } from "./util";
 
 /** Height of one queue row plus the gap under it; must match .q-row and .q-list in styles.css. */
@@ -12,6 +12,12 @@ const ROW = 62;
 export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void }) {
   const { now, queue } = ctx.state;
   const [confirmClear, setConfirmClear] = useState(false);
+  const [recent, setRecent] = useState<Song[]>([]);
+
+  // A song joins the history when it starts, so look again whenever the current song changes.
+  useEffect(() => {
+    api.history().then((h) => setRecent(h.recent)).catch(() => {});
+  }, [now?.item.id]);
 
   return (
     <div class="content">
@@ -74,6 +80,13 @@ export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void
         </>
       )}
       {now && queue.length === 0 && <p class="hint center">后面没有歌了。</p>}
+
+      {recent.length > 0 && (
+        <>
+          <h2 class="section">最近唱过</h2>
+          <ul class="list">{recent.map((s) => <SongRow key={s.videoId} song={s} ctx={ctx} />)}</ul>
+        </>
+      )}
     </div>
   );
 }
