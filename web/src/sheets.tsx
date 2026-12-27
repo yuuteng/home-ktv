@@ -78,7 +78,7 @@ function Preview({ song }: { song: Song }) {
     return (
       <button class="btn outline block" onClick={() => setState("on")}>
         <Icon name="play" size={18} filled />
-        试看（只在这台手机上播放）
+        试看
       </button>
     );
   }
@@ -152,14 +152,14 @@ export function SongSheet({ song, ctx, onClose }: { song: Song; ctx: Ctx; onClos
       <Preview song={song} />
       {queued && <p class="hint">这首已经在队列里了，可以再点一次。</p>}
       <div class="sheet-actions">
-        <button class="btn primary block" onClick={() => add(false)}>点歌，排到最后</button>
+        <button class="btn primary block" onClick={() => add(false)}>点歌</button>
         <button class="btn outline block" onClick={() => add(true)}>
           <Icon name="top" size={18} />
-          顶歌，下一首就唱
+          顶歌
         </button>
         <button class="btn outline block" onClick={() => ctx.toggleFav(song)}>
           <Icon name="star" size={18} filled={favorite} />
-          {favorite ? "取消收藏" : "加入收藏"}
+          {favorite ? "取消收藏" : "收藏"}
         </button>
       </div>
     </Sheet>

@@ -143,9 +143,9 @@ test("favourites and a second phone staying in sync", async ({ page, browser }) 
   await page.locator(".song-row .song-main").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await shot(page, "11-song-sheet");
-  await page.getByRole("button", { name: "加入收藏" }).click();
+  await page.getByRole("button", { name: "收藏", exact: true }).click();
   await expect(page.getByRole("button", { name: "取消收藏" })).toBeVisible();
-  await page.getByRole("button", { name: "点歌，排到最后" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "点歌", exact: true }).click();
 
   const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   await other.goto((process.env.KTV_URL ?? "http://localhost:8099") + "/");
