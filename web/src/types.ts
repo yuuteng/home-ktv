@@ -51,6 +51,8 @@ export interface ChartInfo {
 export interface ChartEntry {
   title: string;
   artist: string;
+  /** A picture of the artist; empty when none is known. */
+  image: string;
 }
 
 export interface ChartDetail {

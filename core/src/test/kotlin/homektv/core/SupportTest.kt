@@ -21,6 +21,11 @@ class TaggerTest {
         assertEquals("晴天 伴奏", Tagger.buildQuery("晴天 伴奏", "伴奏"))
         assertEquals("晴天 ktv", Tagger.buildQuery("晴天 ktv", "KTV"))
         assertEquals("晴天", Tagger.buildQuery("晴天", ""))
+        // English songs get English keywords.
+        assertEquals("Shape of You Ed Sheeran karaoke", Tagger.buildQuery("Shape of You Ed Sheeran", "伴奏"))
+        assertEquals("Hello Adele karaoke", Tagger.buildQuery("Hello Adele", "KTV"))
+        assertEquals("Hello Adele official", Tagger.buildQuery("Hello Adele", "原唱"))
+        assertEquals("Hello karaoke", Tagger.buildQuery("Hello karaoke", "伴奏"))
     }
 }
 
@@ -81,7 +86,28 @@ class ChartsTest {
         assertTrue(charts.detail("artists-cn")!!.entries.size >= 25)
         assertTrue(charts.detail("artists-hktw")!!.entries.size >= 25)
         assertEquals(listOf("周杰伦", "孙燕姿"), charts.detail("artists-hot")!!.entries.map { it.title })
+        assertEquals(50, charts.detail("classics-west")!!.entries.size)
+        assertTrue(charts.detail("artists-west")!!.entries.size >= 40)
+        assertTrue(charts.detail("artists-west")!!.entries.all { it.image.startsWith("https://") })
+        assertEquals(3, charts.detail("us")!!.entries.size)
         assertNull(charts.detail("nope"))
+    }
+
+    @Test fun `artists from the live charts get a picture, looked up once and only on an exact name`() {
+        var lookups = 0
+        val charts = Charts(Files.createTempDirectory("ktv-charts").toFile(), { emptyList() }, { url ->
+            if ("deezer" !in url) feed
+            else {
+                lookups++
+                // The search answers with related artists too; only the exact name may be used.
+                if ("%E5%91%A8%E6%9D%B0%E4%BC%A6" in url) """{"data":[{"name":"别人","picture_medium":"https://img/other.jpg"},{"name":"周杰伦","picture_medium":"https://img/jay.jpg"}]}"""
+                else """{"data":[{"name":"别人","picture_medium":"https://img/other.jpg"}]}"""
+            }
+        })
+        val first = charts.detail("artists-hot")!!.entries
+        assertEquals(listOf("https://img/jay.jpg", ""), first.map { it.image })
+        charts.detail("artists-hot")
+        assertEquals(2, lookups)
     }
 
     @Test fun `the household chart lists exact songs from history`() {

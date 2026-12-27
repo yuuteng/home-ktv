@@ -20,7 +20,7 @@ test.beforeEach(async ({ request }) => reset(request));
 test("search, queue, reorder and remote control", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "HOME KTV" })).toBeVisible();
-  await expect(page.locator(".card")).toHaveCount(9); // eight charts plus favourites
+  await expect(page.locator(".card")).toHaveCount(12); // eleven charts plus favourites
   await shot(page, "1-home");
 
   // Search appends the selected keyword.
@@ -92,7 +92,7 @@ test("search, queue, reorder and remote control", async ({ page }) => {
 
 test("charts lead to a search", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /经典 50 首/ }).click();
+  await page.getByRole("button", { name: /^经典 50 首/ }).click();
   await expect(page.locator(".rank-row")).toHaveCount(50);
   await shot(page, "7-chart");
   await page.locator(".rank-row").first().click();

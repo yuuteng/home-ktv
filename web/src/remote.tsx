@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import { Header, type Ctx } from "./app";
 import { Icon } from "./icons";
@@ -9,8 +9,54 @@ import { formatSize, pitchLabel } from "./util";
 const MIN_PITCH = -6;
 const MAX_PITCH = 6;
 
+/**
+ * A value the singer steps with buttons. It shows the singer's own latest choice until the TV
+ * reports the same value, or for a moment at most, and then follows the TV again.
+ *
+ * Requests go out one at a time and only the newest value is sent next. Two requests in the
+ * air at once can reach the TV in either order, which would leave it on the older value.
+ */
+function useStepped(fromTv: number, send: (value: number) => Promise<unknown>, onError: (e: Error) => void): [number, (value: number) => void] {
+  const [mine, setMine] = useState<number | null>(null);
+  const busy = useRef(false);
+  const waiting = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (mine === null) return;
+    if (mine === fromTv && !busy.current) return setMine(null);
+    const timer = setTimeout(() => setMine(null), 1500);
+    return () => clearTimeout(timer);
+  }, [mine, fromTv]);
+
+  const flush = (value: number) => {
+    busy.current = true;
+    send(value)
+      .catch(onError)
+      .finally(() => {
+        busy.current = false;
+        const next = waiting.current;
+        waiting.current = null;
+        if (next !== null && next !== value) flush(next);
+      });
+  };
+
+  return [
+    mine ?? fromTv,
+    (value) => {
+      setMine(value);
+      if (busy.current) waiting.current = value;
+      else flush(value);
+    },
+  ];
+}
+
 export function RemoteTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void }) {
-  const { now, pitch, volume } = ctx.state;
+  const { now } = ctx.state;
+  const fail = (e: Error) => ctx.toast(e.message || "操作失败", "error");
+  // Taps count from what the singer sees, not from what the TV last confirmed: two quick taps
+  // on "+" must give +2 even though the TV has not answered the first one yet.
+  const [pitch, setPitch] = useStepped(ctx.state.pitch, api.pitch, fail);
+  const [volume, setVolume] = useStepped(ctx.state.volume, api.volume, fail);
   const playing = now?.phase === "PLAYING";
   const [cache, setCache] = useState<CacheInfo | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -57,25 +103,25 @@ export function RemoteTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => voi
 
       <h2 class="section">升降调</h2>
       <div class="stepper">
-        <button class="step" aria-label="降调" disabled={!playing || pitch <= MIN_PITCH} onClick={() => ctx.run(() => api.pitch(pitch - 1))}>
+        <button class="step" aria-label="降调" disabled={!playing || pitch <= MIN_PITCH} onClick={() => setPitch(pitch - 1)}>
           <Icon name="minus" size={24} />
         </button>
         <div class="step-value">
           <span class="step-number">{pitch > 0 ? `+${pitch}` : pitch}</span>
           <span class="step-label">{pitchLabel(pitch)}</span>
         </div>
-        <button class="step" aria-label="升调" disabled={!playing || pitch >= MAX_PITCH} onClick={() => ctx.run(() => api.pitch(pitch + 1))}>
+        <button class="step" aria-label="升调" disabled={!playing || pitch >= MAX_PITCH} onClick={() => setPitch(pitch + 1)}>
           <Icon name="plus" size={24} />
         </button>
       </div>
-      <button class="text-btn center" disabled={pitch === 0} onClick={() => ctx.run(() => api.pitch(0))}>
+      <button class="text-btn center" disabled={pitch === 0} onClick={() => setPitch(0)}>
         恢复原调
       </button>
       <p class="hint center">换歌时自动回到原调</p>
 
       <h2 class="section">电视音量</h2>
       <div class="stepper">
-        <button class="step" aria-label="音量减" disabled={volume <= 0} onClick={() => ctx.run(() => api.volume(volume - 10))}>
+        <button class="step" aria-label="音量减" disabled={volume <= 0} onClick={() => setVolume(volume - 10)}>
           <Icon name="minus" size={24} />
         </button>
         <div class="volume">
@@ -83,7 +129,7 @@ export function RemoteTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => voi
           <Bar percent={volume} cyan thick />
           <span class="volume-number">{volume}</span>
         </div>
-        <button class="step" aria-label="音量加" disabled={volume >= 100} onClick={() => ctx.run(() => api.volume(volume + 10))}>
+        <button class="step" aria-label="音量加" disabled={volume >= 100} onClick={() => setVolume(volume + 10)}>
           <Icon name="plus" size={24} />
         </button>
       </div>

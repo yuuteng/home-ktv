@@ -29,10 +29,12 @@ object Tagger {
      */
     fun buildQuery(input: String, mode: String): String {
         val q = input.trim().replace(Regex("\\s+"), " ")
+        // English-language songs are uploaded with English labels; "伴奏" finds almost nothing.
+        val chinese = q.any { it.code > 0x2E7F }
         val keyword = when (mode) {
-            BACKING -> "伴奏"
-            KTV -> "KTV"
-            ORIGINAL -> "原唱"
+            BACKING -> if (chinese) "伴奏" else "karaoke"
+            KTV -> if (chinese) "KTV" else "karaoke"
+            ORIGINAL -> if (chinese) "原唱" else "official"
             else -> ""
         }
         return if (keyword.isEmpty() || q.contains(keyword, ignoreCase = true)) q else "$q $keyword"

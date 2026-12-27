@@ -256,6 +256,16 @@ function Results({ q, mode, ctx }: { q: string; mode: SearchMode; ctx: Ctx }) {
   );
 }
 
+/** An artist's picture in a circle; the first character of the name stands in when there is none. */
+function Avatar({ name, image }: { name: string; image: string }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <span class="avatar" aria-hidden="true">
+      {image && !broken ? <img src={image} alt="" loading="lazy" referrerpolicy="no-referrer" onError={() => setBroken(true)} /> : <span class="avatar-letter">{[...name][0]}</span>}
+    </span>
+  );
+}
+
 function Chart(props: { id: string; ctx: Ctx; onNickname: () => void; onBack: () => void; onSearch: (q: string) => void }) {
   const [detail, setDetail] = useState<ChartDetail | null>(null);
   const [error, setError] = useState(false);
@@ -289,7 +299,10 @@ function Chart(props: { id: string; ctx: Ctx; onNickname: () => void; onBack: ()
         <p class="hint">点歌手的名字，搜他的歌</p>
         <div class="artist-grid">
           {detail.entries.map((e) => (
-            <button key={e.title} class="artist" onClick={() => props.onSearch(e.title)}>{e.title}</button>
+            <button key={e.title} class="artist" onClick={() => props.onSearch(e.title)}>
+              <Avatar name={e.title} image={e.image} />
+              <span class="artist-name">{e.title}</span>
+            </button>
           ))}
         </div>
       </>

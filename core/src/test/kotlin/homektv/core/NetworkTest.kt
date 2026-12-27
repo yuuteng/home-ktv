@@ -28,7 +28,7 @@ class NetworkTest {
     @Test fun `apple charts return fifty songs per region`() {
         if (skip) return
         val charts = Charts(Files.createTempDirectory("ktv-net").toFile(), { emptyList() })
-        for (cc in listOf("cn", "tw", "hk")) {
+        for (cc in listOf("cn", "tw", "hk", "us")) {
             val detail = charts.detail(cc)!!
             println("$cc: ${detail.entries.take(3)}")
             assertEquals(50, detail.entries.size)
