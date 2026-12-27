@@ -95,15 +95,17 @@ class EngineTest {
         assertEquals(b.videoId, player.playing)
     }
 
-    @Test fun `only the current song and the next two are downloaded ahead`() = runTest {
+    @Test fun `the current song downloads alone and then the next two are fetched ahead`() = runTest {
         provider.manual = true
         val e = engine(prefetch = 2)
         listOf(a, b, c, d).forEach { e.add(it, "x") }; runCurrent()
-        assertEquals(setOf(a, b, c).map { it.videoId }.toSet(), provider.calls.toSet())
+        assertEquals(listOf(a.videoId), provider.calls)
         assertEquals(Phase.PREPARING, e.state.value.now?.phase)
         provider.finish(a); runCurrent()
         assertEquals(Phase.PLAYING, e.state.value.now?.phase)
+        assertEquals(setOf(a, b, c).map { it.videoId }.toSet(), provider.calls.toSet())
         assertEquals(ItemStatus.PREPARING, e.state.value.queue[0].status)
+        assertEquals(ItemStatus.QUEUED, e.state.value.queue[2].status)
         assertEquals(setOf(a, b, c, d).map { it.videoId }.toSet(), provider.retained)
     }
 

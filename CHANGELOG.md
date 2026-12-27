@@ -23,6 +23,14 @@
 - 测试：`web` 9 个单元测试（`pnpm test`）；5 个 Playwright 端到端测试（`pnpm e2e`，需先启动 `devserver`），覆盖搜索、点歌、顶歌、拖拽、打乱、遥控、榜单、昵称、收藏、两台手机同步。
 - `app` 模块：电视端应用。`YtDlpProvider`（内嵌 yt-dlp 下载到本地，视频和音频各一个文件，4 GB 缓存按最近最少使用淘汰，每天检查一次 yt-dlp 更新）、`ExoPlayerAdapter`（Media3 ExoPlayer 合并播放两个文件，实时变调）、Compose 界面（待机、准备中、播放中、队列面板、点歌提示、二维码）、遥控器按键（确认键暂停，右键切歌，左键重唱，上下键升降调，菜单键看队列；切歌、重唱、退出需连按两次，防误触）。应用图标和电视主屏横幅用"霓虹麦"。点歌页由 Gradle 调 Vite 构建后打进 APK。
 - `.gitattributes`：统一用 LF 换行。
+- 在 PC 的 Android TV 模拟器（Android 14，x86，`I:\android-sdk\avd\ktv_tv`）上实测电视应用：真实搜索、yt-dlp 真实下载（一首歌约 5 秒）、ExoPlayer 合并播放 1080p、自然播完接下一首、遥控器按键、队列面板、待机页"最近唱过"。手机页的 5 个端到端测试对着模拟器里的应用也全部通过（`KTV_URL=http://localhost:8081 pnpm e2e`，需先 `adb forward tcp:8081 tcp:8080`）。
+- `YtDlpProvider` 和 `ExoPlayerAdapter` 把下载失败、播放失败的原因写进 logcat（标签 `YtDlpProvider`、`ExoPlayerAdapter`）。之前引擎只提示"已跳过"，日志里看不到原因。
+
+### 修复
+
+- **yt-dlp 运行时损坏后无法恢复。** 现象：下载立即失败，logcat 报 `CANNOT LINK EXECUTABLE ".../libpython.so": file offset for the library "libandroid-support.so" >= file size: 0 >= 0`。原因：设备在解压或更新 Python 时异常断电（这次是模拟器崩溃），文件被留成 0 字节；`youtubedl-android` 只在目录不存在时才解压，所以不会自己修复。修复：启动时检查运行时目录，发现 0 字节的 `.so` 或 `yt-dlp` 就整目录删除并重新解压。已在模拟器上人为清空一个文件验证。
+- **运行时重新解压后一直用旧版 yt-dlp。** 现象：下载报 `Your yt-dlp version (2025.11.12) is older than 90 days` 和 `ERROR: 'NoneType' object has no attribute 'lower'`，而日志显示 `yt-dlp update: ALREADY_UP_TO_DATE, version 2026.12.12`。原因：APK 里自带的 yt-dlp 是 2025.11.12，解不了现在的 YouTube；库把"已下载的版本号"记在自己的 SharedPreferences（`youtubedl-android`）里，磁盘上的文件被换回旧版后记录没变，于是认为不需要更新。修复：删除运行时目录时一并清掉这份记录；另外下载失败时强制重新下载 yt-dlp（忽略库的记录，每小时最多一次）并重试一次。已在模拟器上验证：失败 → 更新 → 重试 → 开始播放。
+- **第一首歌被预下载拖慢。** 现象：连点四首时，第一首 15 秒内没开始播。原因：当前歌和后两首同时下载，抢带宽。修复：当前歌下完开始播之后，才开始预下载后面的歌。
 
 ### 变更
 
@@ -33,3 +41,6 @@
 - 界面不使用 `androidx.tv:tv-material`，改用 Compose 基础组件。原因：电视端没有需要焦点导航的控件，遥控器按键在 Activity 里统一处理。
 - 实测确认：yt-dlp 在没有 ffmpeg 时一次调用留下 `<id>.f<格式>.mp4` 和 `<id>.f<格式>.m4a` 两个文件（PC 上验证），所以电视上不需要 ffmpeg。
 - 发现 `youtubedl-android` 0.18.1 的 APK 里带有 `armeabi-v7a` 的 `libqjs.so`（QuickJS）。ADR 0002 担心的"32 位 ARM 上没有 JavaScript 运行时"很可能不成立，仍待电视上实测。
+- ADR 0011 升到 2.0.0：按用户要求改为先在 PC 上做完并验证，最后上电视真机调试；验证增加了模拟器这一层。ADR 0002 升到 0.2.0，记录 QuickJS 的发现。
+- 模拟器的 ARM 转译运行不了内嵌的 Python（`... libz.so.1.3.1 is for EM_ARM (40) instead of EM_386 (3)`），所以 32 位 ARM 上的 yt-dlp 只能在真电视上验证。x86 版本里 Python 和 QuickJS（`libqjs.so`）都正常工作。
+- 需要知道：APK 自带的 yt-dlp 太旧，电视首次启动必须联网更新 yt-dlp（从 GitHub 下载约 3 MB）之后才能点歌。

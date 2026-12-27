@@ -46,7 +46,8 @@ test("search, queue, reorder and remote control", async ({ page }) => {
   await page.getByRole("button", { name: /已点/ }).last().click();
   await expect(page.locator(".now-card .now-title")).toHaveText(titles[0]);
   await expect.poll(() => queueTitles(page)).toEqual([titles[3], titles[1], titles[2]]);
-  await expect(page.locator(".now-card .eyebrow")).toContainText("正在唱", { timeout: 15_000 });
+  // Against the real TV app this waits for an actual download.
+  await expect(page.locator(".now-card .eyebrow")).toContainText("正在唱", { timeout: 60_000 });
   await shot(page, "4-queue");
 
   // Move the last song to the top with its button.

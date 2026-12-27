@@ -176,7 +176,7 @@ private fun Idle(url: String?, recent: List<Song>) {
                 T("最近唱过", 15.sp, Cyan, FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     recent.forEach { song ->
-                        Column(Modifier.weight(1f).background(Card, RoundedCornerShape(9.dp)).padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Column(Modifier.weight(1f).height(57.dp).background(Card, RoundedCornerShape(9.dp)).padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
                             T(song.title, 16.sp, weight = FontWeight.Bold)
                             T(song.channel, 13.sp, Muted)
                         }

@@ -39,6 +39,7 @@ class ExoPlayerAdapter(context: Context) : Player {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.e("ExoPlayerAdapter", "playback failed for $currentId: ${error.errorCodeName}", error)
                 currentId?.let { listener?.onError(it, error.errorCodeName) }
             }
         })

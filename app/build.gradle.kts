@@ -38,8 +38,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
-        // armeabi-v7a is the TV; x86_64 is the PC emulator.
-        ndk { abiFilters += listOf("armeabi-v7a", "x86_64") }
+        // armeabi-v7a is the TV; x86 is the Android TV emulator image used on the PC.
+        ndk { abiFilters += listOf("armeabi-v7a", "x86") }
     }
 
     buildTypes {

@@ -183,8 +183,8 @@ class Engine(
 
     /**
      * Moves things forward after any change: promotes the next song when nothing is current,
-     * starts playback once the current song is on disk, and keeps the next [prefetch] songs
-     * downloading in the background.
+     * starts playback once the current song is on disk, and then keeps the next [prefetch]
+     * songs downloading in the background.
      */
     private fun pump(persist: Boolean = false) {
         if (_state.value.now == null) {
@@ -208,8 +208,12 @@ class Engine(
             if (media != null) startPlaying(now, media) else ensurePreparing(now.item.song)
         }
 
-        for (item in _state.value.queue.take(prefetch)) {
-            if (item.song.videoId !in failed) ensurePreparing(item.song)
+        // The song people are waiting for gets the whole connection: the next ones only start
+        // downloading once it is playing.
+        if (_state.value.now?.phase != Phase.PREPARING) {
+            for (item in _state.value.queue.take(prefetch)) {
+                if (item.song.videoId !in failed) ensurePreparing(item.song)
+            }
         }
 
         val wanted = wantedIds()

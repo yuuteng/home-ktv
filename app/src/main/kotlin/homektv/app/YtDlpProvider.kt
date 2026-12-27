@@ -3,6 +3,7 @@ package homektv.app
 import android.content.Context
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import homektv.core.MediaProvider
 import homektv.core.PreparedMedia
@@ -33,11 +34,29 @@ class YtDlpProvider(
     /** Unpacking the bundled Python on first launch takes a while, so it starts with the app. */
     private val ready: Deferred<Unit> = scope.async(Dispatchers.IO) {
         dir.mkdirs()
+        discardCorruptRuntime()
         YoutubeDL.getInstance().init(context)
-        updateIfDue()
+        update(force = false)
     }
 
-    override suspend fun prepare(song: Song, onProgress: (Int) -> Unit): PreparedMedia = withContext(Dispatchers.IO) {
+    override suspend fun prepare(song: Song, onProgress: (Int) -> Unit): PreparedMedia =
+        try {
+            try {
+                download(song, onProgress)
+            } catch (e: YoutubeDLException) {
+                // The yt-dlp inside the APK is too old for today's YouTube; only an updated copy
+                // works. If a download fails and a newer yt-dlp can be fetched, try once more.
+                if (!withContext(Dispatchers.IO) { update(force = true) }) throw e
+                Log.w(TAG, "retrying ${song.videoId} with the updated yt-dlp")
+                download(song, onProgress)
+            }
+        } catch (e: Exception) {
+            // The engine only tells the singers that the song was skipped; the reason goes here.
+            if (e !is kotlinx.coroutines.CancellationException) Log.e(TAG, "could not prepare ${song.videoId} (${song.title})", e)
+            throw e
+        }
+
+    private suspend fun download(song: Song, onProgress: (Int) -> Unit): PreparedMedia = withContext(Dispatchers.IO) {
         ready.await()
         cached(song.videoId)?.let { files ->
             files.forEach { it.setLastModified(System.currentTimeMillis()) }
@@ -103,21 +122,58 @@ class YtDlpProvider(
         }
     }
 
-    /** YouTube changes often; a stale yt-dlp is the usual reason downloads start failing. */
-    private fun updateIfDue() {
+    /**
+     * If the TV loses power while the bundled Python is being unpacked or updated, files can be
+     * left empty. Python then fails to start ("CANNOT LINK EXECUTABLE ... file size: 0") and the
+     * library never notices, because it only unpacks when its folder is missing. So an empty
+     * file anywhere in that folder means: delete it all and let init() unpack a fresh copy.
+     */
+    private fun discardCorruptRuntime() {
+        val runtime = File(context.noBackupFilesDir, "youtubedl-android")
+        if (!runtime.exists()) return
+        val broken = runtime.walkTopDown().firstOrNull { it.isFile && it.length() == 0L && (it.extension == "so" || it.name == "yt-dlp") }
+        if (broken != null) {
+            Log.w(TAG, "yt-dlp runtime is damaged (${broken.name} is empty); unpacking it again")
+            runtime.deleteRecursively()
+            // The library remembers which yt-dlp version it last downloaded. Without clearing
+            // that, it would unpack the old bundled copy and still report "already up to date".
+            context.getSharedPreferences(LIBRARY_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE).edit().remove("checked").apply()
+        }
+    }
+
+    /**
+     * Fetches the newest yt-dlp: once a day, or right away when [force] is set. YouTube changes
+     * often, so a stale yt-dlp is the usual reason downloads start failing. Returns true only
+     * when a newer version was actually installed.
+     */
+    @Synchronized
+    private fun update(force: Boolean): Boolean {
         val prefs = context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("checked", 0) < UPDATE_INTERVAL_MS) return
-        runCatching {
+        if (!force && now - prefs.getLong("checked", 0) < UPDATE_INTERVAL_MS) return false
+        if (force) {
+            // A forced refresh downloads yt-dlp again even if the library believes it is current:
+            // its record and the file on disk can disagree. Not more than once an hour, so that
+            // one video that simply cannot be downloaded does not re-fetch yt-dlp every time.
+            if (now - prefs.getLong("forced", 0) < FORCE_INTERVAL_MS) return false
+            prefs.edit().putLong("forced", now).apply()
+            context.getSharedPreferences(LIBRARY_PREFS, Context.MODE_PRIVATE).edit().remove("dlpVersion").remove("dlpVersionName").apply()
+        }
+        return runCatching {
             val status = YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
             Log.i(TAG, "yt-dlp update: $status, version ${YoutubeDL.getInstance().version(context)}")
             prefs.edit().putLong("checked", now).apply()
-        }.onFailure { Log.w(TAG, "yt-dlp update failed; keeping the current version", it) }
+            status == YoutubeDL.UpdateStatus.DONE
+        }.onFailure { Log.w(TAG, "yt-dlp update failed; keeping the current version", it) }.getOrDefault(false)
     }
 
     companion object {
         private const val TAG = "YtDlpProvider"
+        /** The youtubedl-android library's own preferences file. */
+        private const val LIBRARY_PREFS = "youtubedl-android"
         private const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
+        private const val FORCE_INTERVAL_MS = 60 * 60 * 1000L
 
         /** Prefer H.264 up to 1080p (every TV decodes it), then any 1080p video, then a combined file. */
         const val FORMAT = "bv[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv[height<=1080]+ba/b[height<=1080]/b"
