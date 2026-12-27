@@ -223,8 +223,17 @@ private fun Playing(now: NowPlaying, state: AppState, url: String?) {
             T("已暂停", 54.sp, weight = FontWeight.Black, shadow = Legible, modifier = Modifier.align(Alignment.Center).background(Bg.copy(alpha = 0.78f), RoundedCornerShape(18.dp)).padding(36.dp, 18.dp))
         }
         Corner(url)
+        // "Up next" would cover the lyrics if it stayed, so it only appears when it is news: for a
+        // few seconds when the next song changes, and again as the current song is about to end.
         val next = state.queue.firstOrNull()
-        if (next != null) {
+        var fresh by remember { mutableStateOf(false) }
+        LaunchedEffect(next?.id) {
+            fresh = next != null
+            delay(NEXT_FLASH_MS)
+            fresh = false
+        }
+        val ending = now.durationMs > 0 && now.durationMs - now.positionMs <= NEXT_BEFORE_END_MS
+        if (next != null && (fresh || ending)) {
             Row(
                 Modifier.align(Alignment.BottomEnd).padding(30.dp, 24.dp).background(Bg.copy(alpha = 0.78f), RoundedCornerShape(10.dp)).padding(15.dp, 9.dp).widthIn(max = 560.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -237,6 +246,9 @@ private fun Playing(now: NowPlaying, state: AppState, url: String?) {
         }
     }
 }
+
+private const val NEXT_FLASH_MS = 8_000L
+private const val NEXT_BEFORE_END_MS = 20_000L
 
 /** The small "scan to add a song" code kept in the bottom-left corner while a song is on. */
 @Composable

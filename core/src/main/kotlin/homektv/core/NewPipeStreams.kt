@@ -5,7 +5,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
@@ -40,29 +42,36 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
 
     init { ensureNewPipe() }
 
-    private val audioUrls = ConcurrentHashMap<String, Pair<Long, StreamChoice>>()
+    private val previewLock = Mutex()
+    private val previews = ConcurrentHashMap<String, Pair<Long, SongStreams>>()
 
     /** Looks the song up on YouTube. Fails with an exception if it has no usable streams. */
     suspend fun resolve(videoId: String): SongStreams = withContext(Dispatchers.IO) {
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
         val audio = pickAudio(info.audioStreams) ?: error("no audio stream for $videoId")
-        audioUrls[videoId] = System.currentTimeMillis() to audio
-        val video = pickVideo(info.videoOnlyStreams) ?: error("no video stream for $videoId")
+        val video = pickVideo(info.videoOnlyStreams, maxHeight, h264Only = false) ?: error("no video stream for $videoId")
         SongStreams(video, audio)
     }
 
     /**
-     * The address of the song's sound alone, for previewing on a phone. Addresses stay valid for
-     * hours, so one is reused while the same person scrubs back and forth.
+     * A small picture stream or the sound stream of a song, for previewing on a phone. The two
+     * are separate files, as for the TV. Addresses stay valid for hours, so they are reused
+     * while the same person scrubs back and forth.
      */
-    suspend fun audio(videoId: String): StreamChoice {
-        audioUrls[videoId]?.let { (at, choice) -> if (System.currentTimeMillis() - at < AUDIO_URL_TTL_MS) return choice }
-        return withContext(Dispatchers.IO) {
+    suspend fun preview(videoId: String, video: Boolean, fresh: Boolean = false): StreamChoice {
+        // The phone asks for picture and sound at the same moment; one lookup must serve both.
+        val streams = previewLock.withLock { lookUpPreview(videoId, fresh) }
+        return if (video) streams.video else streams.audio
+    }
+
+    private suspend fun lookUpPreview(videoId: String, fresh: Boolean): SongStreams {
+        val cached = previews[videoId]?.takeIf { System.currentTimeMillis() - it.first < (if (fresh) FRESH_MS else PREVIEW_TTL_MS) }?.second
+        return cached ?: withContext(Dispatchers.IO) {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
             val audio = pickAudio(info.audioStreams) ?: error("no audio stream for $videoId")
-            if (audioUrls.size > 200) audioUrls.clear()
-            audioUrls[videoId] = System.currentTimeMillis() to audio
-            audio
+            val picture = pickVideo(info.videoOnlyStreams, PREVIEW_HEIGHT, h264Only = true) ?: error("no video stream for $videoId")
+            if (previews.size > 200) previews.clear()
+            SongStreams(picture, audio).also { previews[videoId] = System.currentTimeMillis() to it }
         }
     }
 
@@ -90,11 +99,12 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
     }
 
     /** H.264 first: every TV decodes it in hardware. Then anything else up to the height limit. */
-    private fun pickVideo(streams: List<VideoStream>): StreamChoice? {
-        val usable = streams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height in 1..maxHeight }
-        val best = usable.filter { it.codec?.startsWith("avc1") == true }.maxByOrNull { it.height }
-            ?: usable.maxByOrNull { it.height }
-            ?: return null
+    private fun pickVideo(streams: List<VideoStream>, limit: Int, h264Only: Boolean): StreamChoice? {
+        val all = streams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height > 0 }
+        val h264 = all.filter { it.codec?.startsWith("avc1") == true }
+        // A song that only exists above the limit still gets its smallest version, not nothing.
+        fun best(list: List<VideoStream>) = list.filter { it.height <= limit }.maxByOrNull { it.height } ?: list.minByOrNull { it.height }
+        val best = best(h264) ?: (if (h264Only) null else best(all)) ?: return null
         return StreamChoice(best.content, best.itag, best.format?.suffix ?: "mp4")
     }
 
@@ -184,6 +194,10 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
     private companion object {
         const val CHUNK = 1L * 1024 * 1024
         const val PARALLEL = 4
-        const val AUDIO_URL_TTL_MS = 30 * 60 * 1000L
+        const val PREVIEW_TTL_MS = 30 * 60 * 1000L
+        /** A "fresh" lookup still reuses one made moments ago by the other half of the same preview. */
+        const val FRESH_MS = 2_000L
+        /** Enough to read the lyrics on a phone, and a tenth of the data of 1080p. */
+        const val PREVIEW_HEIGHT = 360
     }
 }

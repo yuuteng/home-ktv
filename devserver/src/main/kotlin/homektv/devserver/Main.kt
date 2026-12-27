@@ -43,7 +43,7 @@ fun main(args: Array<String>) {
     val assets = { path: String -> File(web, path).takeIf { it.isFile && it.canonicalPath.startsWith(web.canonicalPath) }?.readBytes() }
 
     val streams = NewPipeStreams()
-    startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets, streams::audio, provider), port)
+    startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets, streams::preview, provider), port)
     println("Home KTV dev server: http://localhost:$port  (web files from ${web.absolutePath})")
     Thread.currentThread().join()
 }

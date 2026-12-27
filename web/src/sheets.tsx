@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import type { Ctx } from "./app";
 import { Icon } from "./icons";
@@ -52,23 +52,76 @@ export function NicknameSheet({ current, onSave, onClose }: { current: string; o
 }
 
 /**
- * Plays the song's sound on this phone, so a singer can tell a backing track from the original
- * before queueing it. Sound only: it is what settles that question, and it loads in a second.
+ * Plays the song on this phone, picture and sound, so a singer can check it is the right
+ * version before queueing it. YouTube serves the two as separate files, so a silent <video>
+ * follows an <audio> element: the audio's own controls play, pause and scrub both.
  */
 function Preview({ song }: { song: Song }) {
   const [state, setState] = useState<"idle" | "on" | "error">("idle");
+  const [attempt, setAttempt] = useState(0);
+  const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    if (state !== "on") return;
+    // The two files drift apart a little while buffering; pull the picture back when it shows.
+    const timer = setInterval(() => {
+      const a = audio.current;
+      const v = video.current;
+      if (!a || !v || a.paused || v.readyState < 2) return;
+      if (Math.abs(v.currentTime - a.currentTime) > 0.3) v.currentTime = a.currentTime;
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [state]);
+
   if (state === "idle") {
     return (
       <button class="btn outline block" onClick={() => setState("on")}>
         <Icon name="play" size={18} filled />
-        试听（只在这台手机上播放声音）
+        试看（只在这台手机上播放）
       </button>
     );
   }
+
+  // A first request now and then fails while the TV is still looking the song up.
+  const fail = () => (attempt < 2 ? setTimeout(() => setAttempt((n) => n + 1), 2500) : setState("error"));
+
+  const follow = (play: boolean) => {
+    const a = audio.current;
+    const v = video.current;
+    if (!a || !v) return;
+    v.currentTime = a.currentTime;
+    if (play) v.play().catch(() => {});
+    else v.pause();
+  };
+
   return (
     <div class="preview">
-      <audio class="preview-audio" controls autoPlay src={api.previewUrl(song.videoId)} onError={() => setState("error")} />
-      {state === "error" && <p class="hint">这首歌暂时不能试听，可以直接点歌。</p>}
+      <video
+        ref={video}
+        class="preview-video"
+        muted
+        playsInline
+        preload="auto"
+        poster={song.thumbnail}
+        src={api.previewUrl(song.videoId, "video", attempt)}
+        onError={fail}
+        onClick={() => (audio.current?.paused ? audio.current?.play() : audio.current?.pause())}
+      />
+      <audio
+        ref={audio}
+        class="preview-audio"
+        controls
+        autoPlay
+        src={api.previewUrl(song.videoId, "audio", attempt)}
+        onPlay={() => follow(true)}
+        onPause={() => follow(false)}
+        onSeeked={() => follow(!audio.current?.paused)}
+        onWaiting={() => video.current?.pause()}
+        onPlaying={() => follow(true)}
+        onError={fail}
+      />
+      {state === "error" && <p class="hint">这首歌暂时不能试看，可以直接点歌。</p>}
     </div>
   );
 }

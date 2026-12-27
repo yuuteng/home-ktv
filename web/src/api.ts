@@ -34,7 +34,7 @@ export const api = {
 
   cache: () => request<CacheInfo>("/api/cache"),
   clearCache: () => post<CacheInfo>("/api/cache/clear"),
-  previewUrl: (videoId: string) => `/api/preview/${videoId}`,
+  previewUrl: (videoId: string, kind: "video" | "audio", attempt = 0) => `/api/preview/${videoId}?kind=${kind}&try=${attempt}`,
 
   skip: () => post("/api/player/skip"),
   pause: () => post("/api/player/pause"),

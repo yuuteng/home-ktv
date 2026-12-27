@@ -50,8 +50,8 @@ class ServerDeps(
     val charts: Charts,
     val store: Store,
     val assets: WebAssets,
-    /** Finds the address of a song's sound for the phone preview. Null turns previews off. */
-    val preview: (suspend (videoId: String) -> StreamChoice)? = null,
+    /** Finds a song's small picture stream or its sound stream for the phone preview. Null turns previews off. */
+    val preview: (suspend (videoId: String, video: Boolean, fresh: Boolean) -> StreamChoice)? = null,
     /** The song cache, for the "clear downloaded songs" button. */
     val media: MediaProvider? = null,
 )
@@ -121,33 +121,53 @@ fun Application.ktvModule(deps: ServerDeps) {
 
             // The phone cannot fetch YouTube's stream itself: the address only works from the
             // device that asked for it. So the TV passes the bytes along, range requests included
-            // (iPhones refuse to play sound from a server that ignores ranges).
+            // (iPhones refuse to play media from a server that ignores ranges). Picture and sound are
+            // two requests, ?kind=video and ?kind=audio, because YouTube has no small file with both.
             get("/preview/{id}") {
                 val id = call.parameters["id"].orEmpty()
                 require(Regex("[A-Za-z0-9_-]{11}").matches(id)) { "bad videoId" }
                 val resolve = deps.preview ?: return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("preview is off"))
-                val stream = resolve(id)
-                val range = call.request.headers[HttpHeaders.Range] ?: "bytes=0-"
-                val conn = withContext(Dispatchers.IO) {
-                    (java.net.URI(stream.url).toURL().openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 10_000
-                        readTimeout = 20_000
-                        setRequestProperty("Range", range)
-                        connect()
-                    }
+                val video = call.request.queryParameters["kind"] == "video"
+                val asked = Regex("bytes=(\\d+)-(\\d*)").find(call.request.headers[HttpHeaders.Range].orEmpty())
+                val from = asked?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val askedEnd = asked?.groupValues?.get(2)?.toLongOrNull()
+
+                // YouTube answers a request for a whole file with an occasional 403 or a stalled
+                // connection, but serves 1 MB pieces reliably. So whatever range the phone asks
+                // for is fetched from YouTube piece by piece.
+                fun pieceEnd(start: Long, last: Long?) = minOf(start + PREVIEW_PIECE - 1, last ?: Long.MAX_VALUE)
+                var stream = resolve(id, video, false)
+                var first = runCatching { fetchPiece(stream.url, from, pieceEnd(from, askedEnd)) }.getOrNull()
+                if (first == null) {
+                    // An address can be bad from the start; a new lookup usually gives a good one.
+                    stream = resolve(id, video, true)
+                    first = fetchPiece(stream.url, from, pieceEnd(from, askedEnd))
                 }
-                try {
-                    val code = withContext(Dispatchers.IO) { conn.responseCode }
-                    if (code >= 400) return@get call.respond(HttpStatusCode.BadGateway, ErrorResponse("YouTube answered $code"))
-                    conn.getHeaderField("Content-Range")?.let { call.response.header(HttpHeaders.ContentRange, it) }
-                    call.response.header(HttpHeaders.AcceptRanges, "bytes")
-                    call.response.header(HttpHeaders.CacheControl, "no-store")
-                    val type = if (stream.ext == "m4a" || stream.ext == "mp4") ContentType.parse("audio/mp4") else ContentType.parse("audio/webm")
-                    call.respondOutputStream(type, HttpStatusCode.fromValue(code), conn.contentLengthLong.takeIf { it >= 0 }) {
-                        conn.inputStream.use { it.copyTo(this) }
+                val total = first.total
+                val end = minOf(askedEnd ?: (total - 1), total - 1)
+                var url = stream.url
+                val head = first.bytes
+                call.response.header(HttpHeaders.ContentRange, "bytes $from-$end/$total")
+                call.response.header(HttpHeaders.AcceptRanges, "bytes")
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                val family = if (video) "video" else "audio"
+                val type = ContentType.parse(if (stream.ext == "webm") "$family/webm" else "$family/mp4")
+                call.respondOutputStream(type, HttpStatusCode.PartialContent, end - from + 1) {
+                    write(head)
+                    var next = from + head.size
+                    while (next <= end) {
+                        val piece = try {
+                            fetchPiece(url, next, pieceEnd(next, end))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Mid-song the address stopped answering: carry on from a new one.
+                            url = resolve(id, video, true).url
+                            fetchPiece(url, next, pieceEnd(next, end))
+                        }
+                        write(piece.bytes)
+                        next += piece.bytes.size
                     }
-                } finally {
-                    conn.disconnect()
                 }
             }
 
@@ -196,6 +216,38 @@ fun Application.ktvModule(deps: ServerDeps) {
             }
         }
     }
+}
+
+private const val PREVIEW_PIECE = 1024L * 1024
+
+private class Piece(val bytes: ByteArray, val total: Long)
+
+/** Fetches bytes [from]..[to] of a YouTube stream, trying a few times, and learns the full size. */
+private suspend fun fetchPiece(url: String, from: Long, to: Long): Piece = withContext(Dispatchers.IO) {
+    var failure: Exception? = null
+    repeat(4) { attempt ->
+        if (attempt > 0) kotlinx.coroutines.delay(300)
+        val conn = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+        try {
+            // Short timeouts: a piece that stalls is quicker to ask for again than to wait out.
+            conn.connectTimeout = 4_000
+            conn.readTimeout = 4_000
+            conn.setRequestProperty("Range", "bytes=$from-$to")
+            val code = conn.responseCode
+            if (code != 206) error("YouTube answered $code")
+            val total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: error("no size in the reply")
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) error("empty reply")
+            return@withContext Piece(bytes, total)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+        } finally {
+            conn.disconnect()
+        }
+    }
+    throw failure ?: IllegalStateException("preview failed")
 }
 
 private fun contentTypeOf(path: String): ContentType = when (path.substringAfterLast('.').lowercase()) {
