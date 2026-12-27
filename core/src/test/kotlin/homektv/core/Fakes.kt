@@ -36,6 +36,7 @@ class FakePlayer : Player {
     override fun pause() { log += "pause" }
     override fun resume() { log += "resume" }
     override fun restart() { log += "restart" }
+    override fun seek(positionMs: Long) { log += "seek $positionMs" }
     override fun stop() { playing = null; log += "stop" }
     override fun setPitch(semitones: Int) { log += "pitch $semitones" }
     override fun setVolume(percent: Int) { log += "volume $percent" }

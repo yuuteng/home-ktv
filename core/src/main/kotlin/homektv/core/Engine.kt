@@ -126,6 +126,15 @@ class Engine(
         }
     }
 
+    /** Jumps within the current song. Positions past the end land just before it, so the song still ends normally. */
+    suspend fun seek(positionMs: Long) = onEngine {
+        val now = _state.value.now ?: return@onEngine
+        if (now.phase != Phase.PLAYING || now.durationMs <= 0) return@onEngine
+        val target = positionMs.coerceIn(0, (now.durationMs - 1000).coerceAtLeast(0))
+        player.seek(target)
+        update { it.copy(now = now.copy(positionMs = target)) }
+    }
+
     /** Key shift in semitones, clamped to [MIN_PITCH]..[MAX_PITCH]. It resets to 0 for every new song. */
     suspend fun setPitch(semitones: Int) = onEngine {
         val value = semitones.coerceIn(MIN_PITCH, MAX_PITCH)

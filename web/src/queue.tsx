@@ -27,12 +27,22 @@ export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void
               <span>正在准备 {now.item.progress}%</span>
             </div>
           ) : (
-            <div class="progress-line">
-              <span>{formatTime(now.positionMs / 1000)}</span>
-              <Bar percent={now.durationMs > 0 ? (now.positionMs / now.durationMs) * 100 : 0} />
-              <span>{formatTime(now.durationMs / 1000)}</span>
-            </div>
+            <SeekLine positionMs={now.positionMs} durationMs={now.durationMs} onSeek={(ms) => ctx.run(() => api.seek(ms))} />
           )}
+          <div class="now-actions">
+            <button class="now-btn" disabled={now.phase !== "PLAYING"} onClick={() => ctx.run(api.restart)}>
+              <Icon name="restart" size={20} />
+              重唱
+            </button>
+            <button class="now-btn main" disabled={now.phase !== "PLAYING"} onClick={() => ctx.run(now.paused ? api.resume : api.pause)}>
+              <Icon name={now.paused ? "play" : "pause"} size={20} filled={now.paused} />
+              {now.paused ? "继续" : "暂停"}
+            </button>
+            <button class="now-btn" onClick={() => ctx.run(api.skip)}>
+              <Icon name="skip" size={20} />
+              切歌
+            </button>
+          </div>
         </section>
       ) : (
         <div class="empty">
@@ -64,6 +74,71 @@ export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void
         </>
       )}
       {now && queue.length === 0 && <p class="hint center">后面没有歌了。</p>}
+    </div>
+  );
+}
+
+/**
+ * The song's progress, draggable: slide the dot and the TV jumps there on release. While a
+ * finger is down the line follows the finger, not the TV, so it does not fight the drag.
+ */
+function SeekLine({ positionMs, durationMs, onSeek }: { positionMs: number; durationMs: number; onSeek: (ms: number) => void }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  // After release the TV needs a moment to report the new position; keep showing the target.
+  const [sent, setSent] = useState<number | null>(null);
+  useEffect(() => {
+    if (sent === null) return;
+    const timer = setTimeout(() => setSent(null), 1200);
+    return () => clearTimeout(timer);
+  }, [sent]);
+
+  const ratioAt = (e: PointerEvent) => {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+  };
+  const shownMs = drag !== null ? drag * durationMs : (sent ?? positionMs);
+  const ratio = durationMs > 0 ? Math.min(1, shownMs / durationMs) : 0;
+  const usable = durationMs > 0;
+
+  return (
+    <div class="progress-line">
+      <span>{formatTime(shownMs / 1000)}</span>
+      <div
+        class={drag !== null ? "seek dragging" : "seek"}
+        role="slider"
+        aria-label="播放进度"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(durationMs / 1000)}
+        aria-valuenow={Math.round(shownMs / 1000)}
+        aria-valuetext={formatTime(shownMs / 1000)}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          if (!usable) return;
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          setDrag(ratioAt(e));
+        }}
+        onPointerMove={(e) => drag !== null && setDrag(ratioAt(e))}
+        onPointerUp={(e) => {
+          if (drag === null) return;
+          const target = ratioAt(e) * durationMs;
+          setDrag(null);
+          setSent(target);
+          onSeek(target);
+        }}
+        onPointerCancel={() => setDrag(null)}
+        onKeyDown={(e) => {
+          if (!usable || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+          const target = Math.min(durationMs, Math.max(0, positionMs + (e.key === "ArrowRight" ? 10_000 : -10_000)));
+          setSent(target);
+          onSeek(target);
+        }}
+      >
+        <div class="seek-track">
+          <div class="seek-fill" style={{ transform: `scaleX(${ratio})` }} />
+        </div>
+        <div class="seek-thumb" style={{ left: `${ratio * 100}%` }} />
+      </div>
+      <span>{formatTime(durationMs / 1000)}</span>
     </div>
   );
 }

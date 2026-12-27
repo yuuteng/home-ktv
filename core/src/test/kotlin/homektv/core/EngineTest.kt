@@ -149,6 +149,17 @@ class EngineTest {
         assertEquals(1, player.log.count { it == "pause" })
     }
 
+    @Test fun `seeking moves within the song and never past its end`() = runTest {
+        val e = engine()
+        e.add(a, "x"); runCurrent()
+        player.listener.onProgress(a.videoId, 1_000, 200_000); runCurrent()
+        e.seek(90_000); runCurrent()
+        assertEquals(90_000, e.state.value.now?.positionMs)
+        e.seek(999_000); runCurrent()
+        assertEquals(199_000, e.state.value.now?.positionMs)
+        assertTrue(player.log.containsAll(listOf("seek 90000", "seek 199000")))
+    }
+
     @Test fun `the queue survives a restart`() = runTest {
         val e1 = engine()
         e1.add(a, "阿雯"); e1.add(b, "老王"); runCurrent()

@@ -35,6 +35,8 @@ interface Player {
     fun pause()
     fun resume()
     fun restart()
+    /** Jumps to a position in the current song, keeping it playing or paused as it was. */
+    fun seek(positionMs: Long)
     fun stop()
     fun setPitch(semitones: Int)
     fun setVolume(percent: Int)

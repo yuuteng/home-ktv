@@ -40,6 +40,7 @@ export const api = {
   pause: () => post("/api/player/pause"),
   resume: () => post("/api/player/resume"),
   restart: () => post("/api/player/restart"),
+  seek: (ms: number) => post("/api/player/seek", { value: Math.round(ms) }),
   pitch: (value: number) => post("/api/player/pitch", { value }),
   volume: (value: number) => post("/api/player/volume", { value }),
 };

@@ -113,6 +113,7 @@ fun Application.ktvModule(deps: ServerDeps) {
             post("/player/pause") { engine.pause(); call.respond(engine.state.value) }
             post("/player/resume") { engine.resume(); call.respond(engine.state.value) }
             post("/player/restart") { engine.restart(); call.respond(engine.state.value) }
+            post("/player/seek") { engine.seek(call.receive<ValueRequest>().value.toLong()); call.respond(engine.state.value) }
             post("/player/pitch") { engine.setPitch(call.receive<ValueRequest>().value); call.respond(engine.state.value) }
             post("/player/volume") { engine.setVolume(call.receive<ValueRequest>().value); call.respond(engine.state.value) }
 

@@ -91,6 +91,7 @@ private class SimPlayer(private val scope: CoroutineScope, private val songSecon
     override fun pause() { paused = true }
     override fun resume() { paused = false }
     override fun restart() { positionMs = 0; paused = false }
+    override fun seek(positionMs: Long) { this.positionMs = positionMs }
     override fun stop() { ticker?.cancel(); ticker = null }
     override fun setPitch(semitones: Int) {}
     override fun setVolume(percent: Int) {}

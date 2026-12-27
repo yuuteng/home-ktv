@@ -77,6 +77,8 @@ class ExoPlayerAdapter(context: Context) : Player {
         exo.playWhenReady = true
     }
 
+    override fun seek(positionMs: Long) = onMain { exo.seekTo(positionMs) }
+
     override fun stop() = onMain {
         currentId = null
         main.removeCallbacks(ticker)
