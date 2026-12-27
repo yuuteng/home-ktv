@@ -18,8 +18,6 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.io.File
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
@@ -43,6 +41,7 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
     init { ensureNewPipe() }
 
     private val previewLock = Mutex()
+    private val hlsUrls = ConcurrentHashMap<String, Pair<Long, String>>()
     private val previews = ConcurrentHashMap<String, Pair<Long, SongStreams>>()
 
     /** Looks the song up on YouTube. Fails with an exception if it has no usable streams. */
@@ -62,6 +61,22 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
         // The phone asks for picture and sound at the same moment; one lookup must serve both.
         val streams = previewLock.withLock { lookUpPreview(videoId, fresh) }
         return if (video) streams.video else streams.audio
+    }
+
+    /**
+     * The address of YouTube's own HLS manifest for a song: picture and sound together, in the
+     * format phone browsers play natively. Empty when the song has none.
+     */
+    suspend fun hlsManifest(videoId: String): String {
+        hlsUrls[videoId]?.takeIf { System.currentTimeMillis() - it.first < PREVIEW_TTL_MS }?.let { return it.second }
+        return previewLock.withLock {
+            hlsUrls[videoId]?.takeIf { System.currentTimeMillis() - it.first < PREVIEW_TTL_MS }?.second ?: withContext(Dispatchers.IO) {
+                val url = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId").hlsUrl.orEmpty()
+                if (hlsUrls.size > 200) hlsUrls.clear()
+                hlsUrls[videoId] = System.currentTimeMillis() to url
+                url
+            }
+        }
     }
 
     private suspend fun lookUpPreview(videoId: String, fresh: Boolean): SongStreams {
@@ -179,38 +194,33 @@ class NewPipeStreams(private val maxHeight: Int = 1080) {
             coroutineContext.ensureActive()
             val url = addresses.url(video)
             var written = 0L
-            val conn = URI(url).toURL().openConnection() as HttpURLConnection
             try {
-                conn.connectTimeout = 8_000
-                conn.readTimeout = 8_000
-                conn.setRequestProperty("Range", "bytes=$from-$to")
-                val code = conn.responseCode
-                if (code != 206) error("HTTP $code for bytes $from-$to")
-                val size = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: error("no size in the reply")
-                val buffer = ByteArray(64 * 1024)
-                conn.inputStream.use { input ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        synchronized(file) {
-                            file.seek(from + written)
-                            file.write(buffer, 0, n)
+                Http.get(url, "bytes=$from-$to").use { reply ->
+                    if (reply.code != 206) error("HTTP ${reply.code} for bytes $from-$to")
+                    val size = reply.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: error("no size in the reply")
+                    val buffer = ByteArray(64 * 1024)
+                    reply.body!!.byteStream().use { input ->
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            synchronized(file) {
+                                file.seek(from + written)
+                                file.write(buffer, 0, n)
+                            }
+                            written += n
+                            report(done.addAndGet(n.toLong()))
                         }
-                        written += n
-                        report(done.addAndGet(n.toLong()))
                     }
+                    val expected = minOf(to, size - 1) - from + 1
+                    if (written != expected) error("got $written of $expected bytes")
+                    return size
                 }
-                val expected = minOf(to, size - 1) - from + 1
-                if (written != expected) error("got $written of $expected bytes")
-                return size
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 done.addAndGet(-written)
                 lastError = e
-            } finally {
-                conn.disconnect()
             }
             // First just ask again; if that also fails, the address itself has gone bad.
             kotlinx.coroutines.delay(300L * (attempt + 1))

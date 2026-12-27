@@ -10,8 +10,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import java.net.HttpURLConnection
-import java.net.URI
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * YouTube search through NewPipeExtractor. Search is used far more often than downloading, and
@@ -60,30 +59,17 @@ internal fun ensureNewPipe() {
 
 /** The HTTP client NewPipeExtractor asks its host to provide. */
 private object HttpDownloader : Downloader() {
-    private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
-
     override fun execute(request: Request): Response {
-        val conn = URI(request.url()).toURL().openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 15_000
-        conn.requestMethod = request.httpMethod()
-        conn.setRequestProperty("User-Agent", USER_AGENT)
-        request.headers().forEach { (name, values) ->
-            values.forEachIndexed { i, value -> if (i == 0) conn.setRequestProperty(name, value) else conn.addRequestProperty(name, value) }
-        }
         val body = request.dataToSend()
-        if (body != null) {
-            conn.doOutput = true
-            conn.outputStream.use { it.write(body) }
+        val method = request.httpMethod()
+        val call = okhttp3.Request.Builder().url(request.url())
+            .method(method, body?.toRequestBody() ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null)
+            .header("User-Agent", Http.USER_AGENT)
+        request.headers().forEach { (name, values) ->
+            values.forEachIndexed { i, value -> if (i == 0) call.header(name, value) else call.addHeader(name, value) }
         }
-        try {
-            val code = conn.responseCode
-            val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            val text = stream?.use { it.readBytes().decodeToString() }.orEmpty()
-            val headers = conn.headerFields.filterKeys { it != null }
-            return Response(code, conn.responseMessage.orEmpty(), headers, text, conn.url.toString())
-        } finally {
-            conn.disconnect()
+        Http.client.newCall(call.build()).execute().use { reply ->
+            return Response(reply.code, reply.message, reply.headers.toMultimap(), reply.body?.string().orEmpty(), reply.request.url.toString())
         }
     }
 }

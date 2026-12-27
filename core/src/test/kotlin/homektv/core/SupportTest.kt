@@ -59,6 +59,49 @@ class StoreTest {
     }
 }
 
+class HlsTest {
+    private val master = """
+        #EXTM3U
+        #EXT-X-MEDIA:URI="https://manifest.googlevideo.com/a/itag/233/x.m3u8",TYPE=AUDIO,GROUP-ID="233",NAME="Default",DEFAULT=YES
+        #EXT-X-MEDIA:URI="https://manifest.googlevideo.com/a/itag/234/x.m3u8",TYPE=AUDIO,GROUP-ID="234",NAME="Default",DEFAULT=YES
+        #EXT-X-STREAM-INF:BANDWIDTH=327521,CODECS="avc1.4D4015,mp4a.40.5",RESOLUTION=426x240,AUDIO="233"
+        https://manifest.googlevideo.com/v/240a
+        #EXT-X-STREAM-INF:BANDWIDTH=471065,CODECS="avc1.4D401E,mp4a.40.2",RESOLUTION=640x360,AUDIO="234"
+        https://manifest.googlevideo.com/v/360
+        #EXT-X-STREAM-INF:BANDWIDTH=349053,CODECS="vp09.00.21.08,mp4a.40.2",RESOLUTION=640x360,AUDIO="234"
+        https://manifest.googlevideo.com/v/360vp9
+        #EXT-X-STREAM-INF:BANDWIDTH=2584731,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="234"
+        https://manifest.googlevideo.com/v/1080
+    """.trimIndent()
+
+    @Test fun `the preview keeps one small h264 variant and its sound`() {
+        val small = Hls.pickVariant(master)!!
+        assertEquals(4, small.lines().filter { it.isNotBlank() }.size)
+        assertTrue("https://manifest.googlevideo.com/v/360\n" in small)
+        assertTrue("GROUP-ID=\"234\"" in small && "GROUP-ID=\"233\"" !in small)
+        assertNull(Hls.pickVariant("#EXTM3U\n"))
+    }
+
+    @Test fun `every address in a playlist is pointed back at the tv`() {
+        val out = Hls.rewrite(Hls.pickVariant(master)!!, "https://manifest.googlevideo.com/master.m3u8", "pl")
+        assertTrue(out.lines().filter { !it.startsWith("#") && it.isNotBlank() }.all { it.startsWith("/api/preview/hls?t=pl&u=https%3A%2F%2Fmanifest.googlevideo.com") })
+        assertTrue("URI=\"/api/preview/hls?t=pl&u=" in out)
+        val media = Hls.rewrite("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:5.12,\nseg1.ts\n", "https://rr3.googlevideo.com/videoplayback/list.m3u8", "seg")
+        assertTrue("URI=\"/api/preview/hls?t=seg&u=https%3A%2F%2Frr3.googlevideo.com%2Fvideoplayback%2Finit.mp4\"" in media)
+        assertTrue("/api/preview/hls?t=seg&u=https%3A%2F%2Frr3.googlevideo.com%2Fvideoplayback%2Fseg1.ts" in media)
+    }
+
+    @Test fun `only youtube stream servers can be fetched through the tv`() {
+        assertTrue(Hls.allowed("https://rr3---sn-h0jelne7.googlevideo.com/videoplayback/x"))
+        assertTrue(Hls.allowed("https://manifest.googlevideo.com/api/manifest/hls_playlist/x"))
+        assertTrue(!Hls.allowed("http://rr3.googlevideo.com/x"))
+        assertTrue(!Hls.allowed("https://evil.example/googlevideo.com"))
+        assertTrue(!Hls.allowed("https://notgooglevideo.com/x"))
+        assertTrue(!Hls.allowed("https://192.168.1.1/admin"))
+        assertTrue(!Hls.allowed("file:///etc/passwd"))
+    }
+}
+
 class ChartsTest {
     private val feed = """{"feed":{"results":[{"name":"晴天","artistName":"周杰伦"},{"name":"遇见","artistName":"孙燕姿"},{"name":"NEON","artistName":"A2O"}]}}"""
 

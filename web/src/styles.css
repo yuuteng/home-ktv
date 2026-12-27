@@ -192,12 +192,15 @@ ul, ol { list-style: none; }
 .preview-frame { position: relative; }
 .preview-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 12px; border-radius: 999px; background: rgba(13, 7, 22, 0.78); color: var(--text); font-size: 13px; }
 .preview-video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; object-fit: contain; }
-.preview-audio { width: 100%; height: 44px; color-scheme: dark; }
+.preview-bar { display: flex; align-items: center; gap: 8px; }
+.preview-bar .progress-line { flex: 1; min-width: 0; }
+.preview-play { width: 44px; height: 44px; border-radius: 50%; background: var(--magenta); color: var(--on-magenta); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .setting { display: flex; align-items: center; gap: 12px; padding: 14px; background: var(--card); border-radius: 14px; }
 .setting-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .setting-title { font-size: 15px; font-weight: 700; }
 .setting-confirm { display: flex; flex-direction: column; gap: 8px; }
 
+.mirror { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; object-fit: contain; }
 .now-actions { display: flex; gap: 8px; margin-top: 4px; }
 .now-btn { flex: 1; height: 44px; border-radius: 12px; border: 1px solid var(--border); color: var(--text); font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .now-btn.main { background: var(--magenta); border-color: var(--magenta); color: var(--on-magenta); }

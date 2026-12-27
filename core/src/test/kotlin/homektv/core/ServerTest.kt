@@ -72,6 +72,15 @@ class ServerTest {
         assertEquals("bbbbbbbbbbb", engine.await { it.now?.item?.song?.videoId == "bbbbbbbbbbb" }.now!!.item.song.videoId)
     }
 
+    @Test fun `a key change meant for an earlier song is ignored`() = withServer { engine ->
+        client.post("/api/queue") { contentType(ContentType.Application.Json); setBody(addBody("aaaaaaaaaaa")) }
+        val now = engine.await { it.now?.phase == Phase.PLAYING }.now!!.item.id
+        client.post("/api/player/pitch") { contentType(ContentType.Application.Json); setBody("""{"value":3,"item":"$now"}""") }
+        assertEquals(3, engine.await { it.pitch == 3 }.pitch)
+        client.post("/api/player/pitch") { contentType(ContentType.Application.Json); setBody("""{"value":-2,"item":"some-earlier-song"}""") }
+        assertEquals(3, engine.state.value.pitch)
+    }
+
     @Test fun `bad input is rejected with 400`() = withServer {
         val bad = client.post("/api/queue") { contentType(ContentType.Application.Json); setBody(addBody("short")) }
         assertEquals(HttpStatusCode.BadRequest, bad.status)

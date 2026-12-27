@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.ktor.server.status.pages)
     implementation(libs.ktor.serialization.json)
     implementation(libs.newpipe.extractor)
+    implementation(libs.okhttp)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.coroutines.test)

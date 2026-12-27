@@ -34,6 +34,9 @@ export const api = {
 
   cache: () => request<CacheInfo>("/api/cache"),
   clearCache: () => post<CacheInfo>("/api/cache/clear"),
+  /** The picture of a song that is downloaded on the TV, served from the TV's own disk. */
+  videoUrl: (videoId: string) => `/api/video/${videoId}`,
+  previewHlsUrl: (videoId: string) => `/api/preview/${videoId}/hls.m3u8`,
   previewUrl: (videoId: string, kind: "video" | "audio", attempt = 0) => `/api/preview/${videoId}?kind=${kind}&try=${attempt}`,
 
   skip: () => post("/api/player/skip"),
@@ -41,7 +44,8 @@ export const api = {
   resume: () => post("/api/player/resume"),
   restart: () => post("/api/player/restart"),
   seek: (ms: number) => post("/api/player/seek", { value: Math.round(ms) }),
-  pitch: (value: number) => post("/api/player/pitch", { value }),
+  /** [item] is the queue item the key is for, so a late request cannot change the next song. */
+  pitch: (value: number, item?: string) => post("/api/player/pitch", { value, item }),
   volume: (value: number) => post("/api/player/volume", { value }),
 };
 

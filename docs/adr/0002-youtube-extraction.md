@@ -1,7 +1,7 @@
 # 0002 取流和搜索都用 NewPipeExtractor，yt-dlp 作备用
 
 - 状态：已接受（2026-12-27 在电视上实测）
-- 版本：1.0.0
+- 版本：1.1.0
 - 日期：2026-12-27
 
 ## 背景
@@ -29,6 +29,8 @@
 - 内嵌的 yt-dlp 保留为备用：NewPipeExtractor 这条路失败时自动改用 yt-dlp 下载同一首歌。应用启动时仍然检查并更新 yt-dlp。
 - 视频优先选不超过 1080p 的 H.264，其次任意不超过 1080p 的编码；音频优先 AAC，并排除配音音轨。
 
+- 应用里所有联网请求走同一个 OkHttp 客户端（`core` 的 `Http`），只连 IPv4 地址；yt-dlp 备用路径加 `--force-ipv4`。原因有两个：YouTube 的流地址绑定取地址时的 IP，电视同时有 IPv4 和 IPv6，取地址和下载走了不同协议就会 403（之前"下到一半 403"的来源之一）；YouTube 对家里的 IPv4 和 IPv6 分别做机器人判断。
+
 ## 理由
 
 - 快了一个数量级（6 秒对 90 秒），而且搜索本来就用这个库，不增加依赖。
@@ -38,11 +40,13 @@
 
 - NewPipeExtractor 失效时，每首歌要等一分半钟。出现这种情况说明该升级 NewPipeExtractor 并重新安装应用了；logcat 里有 `fast download of <id> failed; falling back to yt-dlp`。
 - 安装包里仍然带着 Python 和 yt-dlp（约 50 MB）。
+- 短时间内请求太多会触发 YouTube 的机器人校验。2026-12-27 开发时密集跑自动化测试（一天几百次取流），电视的 IPv6 地址开始收到 `LOGIN_REQUIRED: Sign in to confirm that you're not a bot`，NewPipeExtractor 和 yt-dlp 同时失效；同一时间家里的 IPv4 地址正常。改走 IPv4 后恢复。教训：对着真实 YouTube 的测试要控制次数，日常点歌的量不会触发。
 - 取流方式违反 YouTube 服务条款，只限自用。
 - YouTube 改接口时应用可能暂时不能点新歌，已缓存的歌不受影响（见 0003）。
 
 ## 修订记录
 
+- 1.1.0（2026-12-27）：所有联网请求统一只走 IPv4；记录 YouTube 机器人校验的教训。
 - 1.0.0（2026-12-27）：真机实测后改为 NewPipeExtractor 取流、应用自己分段下载，yt-dlp 降为备用。原因是 yt-dlp 在电视上每首歌要约 90 秒。
 - 0.2.0（2026-12-27）：记录 QuickJS 的发现和 PC 上的搜索实测结果；验证改到真机调试阶段。
 - 0.1.0（2026-12-27）：初版。

@@ -27,6 +27,7 @@ export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void
         <section class="now-card glow" aria-label="正在播放">
           <span class="eyebrow">{now.phase === "PREPARING" ? "马上开始" : `正在唱 · ${now.item.by}`}</span>
           <span class="now-title">{now.item.song.title}</span>
+          {now.phase === "PLAYING" && <Mirror videoId={now.item.song.videoId} positionMs={now.positionMs} paused={now.paused} poster={now.item.song.thumbnail} />}
           {now.phase === "PREPARING" ? (
             <div class="progress-line">
               <Bar percent={now.item.progress} />
@@ -92,10 +93,57 @@ export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void
 }
 
 /**
+ * What the TV is showing, silently, on the phone: the same file, read from the TV's disk and
+ * kept in step with the TV's reported position. Handy for reading the lyrics from the sofa
+ * corner, or for seeing where a scrub will land. Small differences are closed by playing a
+ * touch faster or slower; only a large one (a scrub, a restart) makes the picture jump.
+ */
+function Mirror({ videoId, positionMs, paused, poster }: { videoId: string; positionMs: number; paused: boolean; poster: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  // The TV reports its position twice a second; between reports the clock is carried forward.
+  const report = useRef({ positionMs, at: performance.now(), paused });
+  report.current = { positionMs, at: performance.now(), paused };
+
+  useEffect(() => setFailed(false), [videoId]);
+
+  useEffect(() => {
+    if (failed) return;
+    const tick = () => {
+      const v = video.current;
+      if (!v || v.readyState < 1) return;
+      const r = report.current;
+      const target = (r.positionMs + (r.paused ? 0 : performance.now() - r.at)) / 1000;
+      if (r.paused) {
+        if (!v.paused) v.pause();
+        if (Math.abs(v.currentTime - target) > 0.3 && !v.seeking) v.currentTime = target;
+        return;
+      }
+      if (v.paused) v.play().catch(() => {});
+      if (v.seeking) return;
+      const ahead = v.currentTime - target;
+      if (Math.abs(ahead) > 1.2) {
+        v.playbackRate = 1;
+        v.currentTime = target + 0.25;
+      } else if (Math.abs(ahead) > 0.08) {
+        v.playbackRate = ahead > 0 ? 0.9 : 1.1;
+      } else {
+        v.playbackRate = 1;
+      }
+    };
+    const timer = setInterval(tick, 400);
+    return () => clearInterval(timer);
+  }, [failed, videoId]);
+
+  if (failed) return null;
+  return <video ref={video} class="mirror" muted playsInline autoPlay preload="auto" poster={poster} src={api.videoUrl(videoId)} onError={() => setFailed(true)} aria-label="电视上的画面" />;
+}
+
+/**
  * The song's progress, draggable: slide the dot and the TV jumps there on release. While a
  * finger is down the line follows the finger, not the TV, so it does not fight the drag.
  */
-function SeekLine({ positionMs, durationMs, onSeek }: { positionMs: number; durationMs: number; onSeek: (ms: number) => void }) {
+export function SeekLine({ positionMs, durationMs, onSeek }: { positionMs: number; durationMs: number; onSeek: (ms: number) => void }) {
   const [drag, setDrag] = useState<number | null>(null);
   // After release the TV needs a moment to report the new position; keep showing the target.
   const [sent, setSent] = useState<number | null>(null);

@@ -15,6 +15,9 @@ interface MediaProvider {
     /** Video ids that are playing or queued; the provider must not evict these from its cache. */
     fun retain(videoIds: Set<String>) {}
 
+    /** The downloaded picture file of a song, or null if it is not on disk. Phones mirror the current song from it. */
+    fun videoFile(videoId: String): java.io.File? = null
+
     /** How much storage the downloaded songs take. */
     suspend fun cacheInfo(): CacheInfo = CacheInfo(0, 0)
 

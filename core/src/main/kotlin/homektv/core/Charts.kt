@@ -7,8 +7,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URI
 
 /** [kind] is "songs" (each entry is a song to search for) or "artists" (each entry is an artist name). */
 @Serializable
@@ -151,18 +149,9 @@ class Charts(
     }
 
     companion object {
-        fun httpGet(url: String): String {
-            val conn = URI(url).toURL().openConnection() as HttpURLConnection
-            conn.connectTimeout = 8000
-            conn.readTimeout = 8000
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-            try {
-                if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
-                return conn.inputStream.use { it.readBytes().decodeToString() }
-            } finally {
-                conn.disconnect()
-            }
+        fun httpGet(url: String): String = Http.get(url).use { reply ->
+            if (reply.code != 200) error("HTTP ${reply.code}")
+            reply.body!!.string()
         }
     }
 }

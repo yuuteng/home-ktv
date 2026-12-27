@@ -55,16 +55,19 @@ export function RemoteTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => voi
   const fail = (e: Error) => ctx.toast(e.message || "操作失败", "error");
   // Taps count from what the singer sees, not from what the TV last confirmed: two quick taps
   // on "+" must give +2 even though the TV has not answered the first one yet.
-  const [pitch, setPitch] = useStepped(ctx.state.pitch, api.pitch, fail);
+  const [pitch, setPitch] = useStepped(ctx.state.pitch, (v) => api.pitch(v, now?.item.id), fail);
   const [volume, setVolume] = useStepped(ctx.state.volume, api.volume, fail);
   const playing = now?.phase === "PLAYING";
   const [cache, setCache] = useState<CacheInfo | null>(null);
   const [confirming, setConfirming] = useState(false);
 
-  // Re-read when the song changes: by then another download has usually finished.
+  // Downloads finish in the background all the time, so the figure is re-read while this tab is open.
   useEffect(() => {
-    api.cache().then(setCache).catch(() => setCache(null));
-  }, [now?.item.id]);
+    const read = () => api.cache().then(setCache).catch(() => {});
+    read();
+    const timer = setInterval(read, 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const clear = () => {
     setConfirming(false);

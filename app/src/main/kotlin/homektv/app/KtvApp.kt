@@ -39,7 +39,7 @@ class KtvApp : Application() {
 
         val charts = Charts(File(data, "charts"), { store.history() })
         val assets = { path: String -> runCatching { assets.open("web/$path").use { it.readBytes() } }.getOrNull() }
-        runCatching { startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets, streams::preview, provider), SERVER_PORT) }
+        runCatching { startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets, streams::preview, streams::hlsManifest, provider), SERVER_PORT) }
             .onFailure { Log.e("KtvApp", "could not start the web server on port $SERVER_PORT", it) }
     }
 }

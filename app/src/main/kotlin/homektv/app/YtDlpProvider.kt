@@ -88,6 +88,8 @@ class YtDlpProvider(
         ready.await()
         val request = YoutubeDLRequest("https://www.youtube.com/watch?v=${song.videoId}").apply {
             addOption("--no-playlist")
+            // Same reason as the app's own HTTP client: one IP family for the lookup and the download.
+            addOption("--force-ipv4")
             addOption("--no-mtime")
             addOption("-f", FORMAT)
             addOption("-o", File(dir, "%(id)s.%(ext)s").absolutePath)
@@ -110,6 +112,8 @@ class YtDlpProvider(
     }
 
     override fun retain(videoIds: Set<String>) { retained = videoIds }
+
+    override fun videoFile(videoId: String): File? = cached(videoId)?.firstOrNull()
 
     override suspend fun cacheInfo(): CacheInfo = withContext(Dispatchers.IO) {
         val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
