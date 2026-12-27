@@ -3,6 +3,10 @@ package homektv.core
 /** Local files for one song. Video and audio are separate so the TV never has to mux them. */
 data class PreparedMedia(val videoId: String, val videoPath: String, val audioPath: String?)
 
+/** Downloaded songs kept on the TV: how many, and their total size in bytes. */
+@kotlinx.serialization.Serializable
+data class CacheInfo(val songs: Int, val bytes: Long)
+
 /** Gets a song onto local storage. The TV implements this with yt-dlp; tests and the PC dev server fake it. */
 interface MediaProvider {
     /** Returns once the song is fully on disk. [onProgress] gets 0..100 and may be called from any thread. */
@@ -10,6 +14,12 @@ interface MediaProvider {
 
     /** Video ids that are playing or queued; the provider must not evict these from its cache. */
     fun retain(videoIds: Set<String>) {}
+
+    /** How much storage the downloaded songs take. */
+    suspend fun cacheInfo(): CacheInfo = CacheInfo(0, 0)
+
+    /** Deletes every downloaded song except those playing or queued, and returns what is left. */
+    suspend fun clearCache(): CacheInfo = cacheInfo()
 }
 
 interface PlayerListener {

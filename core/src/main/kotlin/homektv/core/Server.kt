@@ -15,6 +15,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondOutputStream
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -24,7 +25,9 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -47,6 +50,10 @@ class ServerDeps(
     val charts: Charts,
     val store: Store,
     val assets: WebAssets,
+    /** Finds the address of a song's sound for the phone preview. Null turns previews off. */
+    val preview: (suspend (videoId: String) -> StreamChoice)? = null,
+    /** The song cache, for the "clear downloaded songs" button. */
+    val media: MediaProvider? = null,
 )
 
 val KtvJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -108,6 +115,41 @@ fun Application.ktvModule(deps: ServerDeps) {
             post("/player/restart") { engine.restart(); call.respond(engine.state.value) }
             post("/player/pitch") { engine.setPitch(call.receive<ValueRequest>().value); call.respond(engine.state.value) }
             post("/player/volume") { engine.setVolume(call.receive<ValueRequest>().value); call.respond(engine.state.value) }
+
+            get("/cache") { call.respond(deps.media?.cacheInfo() ?: CacheInfo(0, 0)) }
+            post("/cache/clear") { call.respond(deps.media?.clearCache() ?: CacheInfo(0, 0)) }
+
+            // The phone cannot fetch YouTube's stream itself: the address only works from the
+            // device that asked for it. So the TV passes the bytes along, range requests included
+            // (iPhones refuse to play sound from a server that ignores ranges).
+            get("/preview/{id}") {
+                val id = call.parameters["id"].orEmpty()
+                require(Regex("[A-Za-z0-9_-]{11}").matches(id)) { "bad videoId" }
+                val resolve = deps.preview ?: return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("preview is off"))
+                val stream = resolve(id)
+                val range = call.request.headers[HttpHeaders.Range] ?: "bytes=0-"
+                val conn = withContext(Dispatchers.IO) {
+                    (java.net.URI(stream.url).toURL().openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 20_000
+                        setRequestProperty("Range", range)
+                        connect()
+                    }
+                }
+                try {
+                    val code = withContext(Dispatchers.IO) { conn.responseCode }
+                    if (code >= 400) return@get call.respond(HttpStatusCode.BadGateway, ErrorResponse("YouTube answered $code"))
+                    conn.getHeaderField("Content-Range")?.let { call.response.header(HttpHeaders.ContentRange, it) }
+                    call.response.header(HttpHeaders.AcceptRanges, "bytes")
+                    call.response.header(HttpHeaders.CacheControl, "no-store")
+                    val type = if (stream.ext == "m4a" || stream.ext == "mp4") ContentType.parse("audio/mp4") else ContentType.parse("audio/webm")
+                    call.respondOutputStream(type, HttpStatusCode.fromValue(code), conn.contentLengthLong.takeIf { it >= 0 }) {
+                        conn.inputStream.use { it.copyTo(this) }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
 
             // Unknown API paths must not fall through to the page fallback below.
             route("{...}") { handle { call.respond(HttpStatusCode.NotFound, ErrorResponse("not found")) } }

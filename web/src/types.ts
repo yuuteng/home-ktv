@@ -63,3 +63,9 @@ export interface ChartDetail {
 export type SearchMode = "伴奏" | "KTV" | "原唱" | "";
 
 export const emptyState: AppState = { now: null, queue: [], pitch: 0, volume: 100, rev: 0 };
+
+/** Songs downloaded onto the TV: how many, and their total size in bytes. */
+export interface CacheInfo {
+  songs: number;
+  bytes: number;
+}

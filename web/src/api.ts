@@ -1,4 +1,4 @@
-import type { AppState, ChartDetail, ChartInfo, Notice, SearchMode, Song } from "./types";
+import type { AppState, CacheInfo, ChartDetail, ChartInfo, Notice, SearchMode, Song } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -31,6 +31,10 @@ export const api = {
   top: (id: string) => post(`/api/queue/${id}/top`),
   shuffle: () => post("/api/queue/shuffle"),
   clear: () => post("/api/queue/clear"),
+
+  cache: () => request<CacheInfo>("/api/cache"),
+  clearCache: () => post<CacheInfo>("/api/cache/clear"),
+  previewUrl: (videoId: string) => `/api/preview/${videoId}`,
 
   skip: () => post("/api/player/skip"),
   pause: () => post("/api/player/pause"),

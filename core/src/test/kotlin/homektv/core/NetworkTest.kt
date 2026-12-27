@@ -34,4 +34,19 @@ class NetworkTest {
             assertEquals(50, detail.entries.size)
         }
     }
+
+    @Test fun `a song downloads as a video file and an audio file`() {
+        if (skip) return
+        val dir = Files.createTempDirectory("ktv-dl").toFile()
+        val started = System.currentTimeMillis()
+        var last = -1
+        runBlocking { NewPipeStreams().download("ukQMwrq19B8", dir, { p -> assertTrue(p >= last, "progress went back from $last to $p"); last = p }) }
+        val files = dir.listFiles()!!.sortedByDescending { it.length() }
+        println("download: ${System.currentTimeMillis() - started} ms, ${files.map { it.name + " " + it.length() }}")
+        assertEquals(2, files.size)
+        assertTrue(files.none { it.name.endsWith(".part") })
+        assertTrue(files[0].length() > 5_000_000 && files[1].length() > 1_000_000)
+        assertEquals(100, last)
+        dir.deleteRecursively()
+    }
 }

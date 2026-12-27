@@ -1,7 +1,7 @@
-# 0002 取流用内嵌 yt-dlp，搜索用 NewPipeExtractor
+# 0002 取流和搜索都用 NewPipeExtractor，yt-dlp 作备用
 
-- 状态：提议（待第 0 阶段在电视上验证）
-- 版本：0.2.0
+- 状态：已接受（2026-12-27 在电视上实测）
+- 版本：1.0.0
 - 日期：2026-12-27
 
 ## 背景
@@ -14,25 +14,35 @@
 - 旧版 yt-dlp（2026.10.21）解不开当前的签名校验，升到 2026.12.12 才行。新版 yt-dlp 解 YouTube 还需要一个 JavaScript 运行时。
 - 电视是 32 位 ARM（`armeabi-v7a`），内存 2.4 GB。
 
+2026-12-27 在电视上实测内嵌 yt-dlp（2026.12.12，`youtubedl-android` 0.18.1）：
+
+- yt-dlp 能跑：Python 能启动，QuickJS（`libqjs.so`）能解开 YouTube 的校验，首次启动自动更新成功，下载速度约 3.7 MiB/s。
+- 但太慢：从点歌到开播约 90 秒。其中 QuickJS 解一次校验约 70 秒，Python 启动加解析约 13 秒，下载本身只要几秒。
+- 这 70 秒省不掉：打开 yt-dlp 的缓存目录后第二首仍然要重新解；换成不需要 JavaScript 的客户端类型（`visionos`、`android_vr`、`ios`、`tv_simply`、`web_embedded`、`android`、`mweb`、`web_safari`）则全部是 403 或没有可用格式。
+
+同一天实测 NewPipeExtractor v0.27.2 取流：在 PC 上 1 到 3 秒返回 1080p H.264 视频和 AAC 音频的地址；在电视上从点歌到开播约 6 秒，三首歌 17 秒全部下完。
+
 ## 决定
 
-- 取流和下载：在应用里内嵌 yt-dlp，通过 `youtubedl-android` 库调用。应用启动时检查并更新 yt-dlp。
-- 搜索和搜索联想：用 NewPipeExtractor（v0.27.2）。2026-12-27 在 PC 上实测：搜索返回 20 条，联想返回 8 条。
-- 两者都放在一个 `Extractor` 接口后面，可以替换。
+- 搜索、搜索联想、取流地址都用 NewPipeExtractor（`core` 模块的 `NewPipeSearch`、`NewPipeStreams`）。
+- 文件由应用自己下载：按 1 MB 分段发 Range 请求，每个文件同时 4 段。分段是必须的：整文件请求会被 YouTube 限到接近播放速度；实测音频用 4 MB 分段时一段要 13 到 32 秒，还出现过 403，1 MB 分段稳定。
+- 内嵌的 yt-dlp 保留为备用：NewPipeExtractor 这条路失败时自动改用 yt-dlp 下载同一首歌。应用启动时仍然检查并更新 yt-dlp。
+- 视频优先选不超过 1080p 的 H.264，其次任意不超过 1080p 的编码；音频优先 AAC，并排除配音音轨。
 
 ## 理由
 
-- yt-dlp 跟进 YouTube 改动最快，PiKaraoke 用的就是它，可靠性和现在一样。
-- 搜索很频繁，每次都启动 Python 太慢。NewPipeExtractor 是纯 JVM，能直接返回标题、频道、时长和缩略图。
+- 快了一个数量级（6 秒对 90 秒），而且搜索本来就用这个库，不增加依赖。
+- yt-dlp 跟进 YouTube 改动最快，还能在电视上自己更新；NewPipeExtractor 要重新打包应用才能升级。两条路都留着，一条坏了另一条还能用，只是慢。
 
 ## 后果
 
-- 这是整个项目最大的不确定项：yt-dlp 需要的 JavaScript 运行时在 32 位 ARM 的 Android 上是否可用。`youtubedl-android` 0.18.1 的 APK 里带有 `armeabi-v7a` 的 `libqjs.so`（QuickJS），说明库作者已经考虑了这一点，但它在这台电视上能否解开 YouTube 的校验还没有实测。真机调试时验证，同时测 Python 启动耗时和下载速度（见 0011）。
-- 备用顺序：yt-dlp 不可用时，改用 NewPipeExtractor 取流；仍不行，就保留 PC 只负责下载，电视应用负责其余部分。走到备用方案时要修订本条和 0003。
+- NewPipeExtractor 失效时，每首歌要等一分半钟。出现这种情况说明该升级 NewPipeExtractor 并重新安装应用了；logcat 里有 `fast download of <id> failed; falling back to yt-dlp`。
+- 安装包里仍然带着 Python 和 yt-dlp（约 50 MB）。
 - 取流方式违反 YouTube 服务条款，只限自用。
 - YouTube 改接口时应用可能暂时不能点新歌，已缓存的歌不受影响（见 0003）。
 
 ## 修订记录
 
+- 1.0.0（2026-12-27）：真机实测后改为 NewPipeExtractor 取流、应用自己分段下载，yt-dlp 降为备用。原因是 yt-dlp 在电视上每首歌要约 90 秒。
 - 0.2.0（2026-12-27）：记录 QuickJS 的发现和 PC 上的搜索实测结果；验证改到真机调试阶段。
 - 0.1.0（2026-12-27）：初版。

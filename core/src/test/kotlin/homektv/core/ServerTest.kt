@@ -37,7 +37,7 @@ class ServerTest {
         val engine = Engine(scope, FakeProvider(), FakePlayer(), store)
         val charts = Charts(Files.createTempDirectory("ktv").toFile(), { store.history() }, { error("offline") })
         val pages = mapOf("index.html" to "<html>点歌</html>", "assets/app.js" to "js")
-        application { ktvModule(ServerDeps(engine, search, charts, store) { pages[it]?.toByteArray() }) }
+        application { ktvModule(ServerDeps(engine, search, charts, store, { pages[it]?.toByteArray() })) }
         try { block(engine) } finally { scope.cancel() }
     }
 

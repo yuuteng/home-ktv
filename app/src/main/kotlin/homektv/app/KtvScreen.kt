@@ -242,9 +242,8 @@ private fun Playing(now: NowPlaying, state: AppState, url: String?) {
 @Composable
 private fun BoxScope.Corner(url: String?) {
     if (url == null) return
-    Row(Modifier.align(Alignment.BottomStart).padding(30.dp, 24.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(Modifier.align(Alignment.BottomStart).padding(30.dp, 24.dp)) {
         Qr(url, 90.dp)
-        T("扫码点歌", 15.sp, shadow = Legible, modifier = Modifier.padding(bottom = 3.dp))
     }
 }
 

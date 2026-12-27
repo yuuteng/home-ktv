@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { api } from "./api";
 import type { Ctx } from "./app";
 import { Icon } from "./icons";
 import { Badge, Thumb } from "./songs";
@@ -50,6 +51,28 @@ export function NicknameSheet({ current, onSave, onClose }: { current: string; o
   );
 }
 
+/**
+ * Plays the song's sound on this phone, so a singer can tell a backing track from the original
+ * before queueing it. Sound only: it is what settles that question, and it loads in a second.
+ */
+function Preview({ song }: { song: Song }) {
+  const [state, setState] = useState<"idle" | "on" | "error">("idle");
+  if (state === "idle") {
+    return (
+      <button class="btn outline block" onClick={() => setState("on")}>
+        <Icon name="play" size={18} filled />
+        试听（只在这台手机上播放声音）
+      </button>
+    );
+  }
+  return (
+    <div class="preview">
+      <audio class="preview-audio" controls autoPlay src={api.previewUrl(song.videoId)} onError={() => setState("error")} />
+      {state === "error" && <p class="hint">这首歌暂时不能试听，可以直接点歌。</p>}
+    </div>
+  );
+}
+
 /** More actions for one song: queue it, queue it next, or keep it in favourites. */
 export function SongSheet({ song, ctx, onClose }: { song: Song; ctx: Ctx; onClose: () => void }) {
   const favorite = ctx.favorites.some((s) => s.videoId === song.videoId);
@@ -73,6 +96,7 @@ export function SongSheet({ song, ctx, onClose }: { song: Song; ctx: Ctx; onClos
           </span>
         </div>
       </div>
+      <Preview song={song} />
       {queued && <p class="hint">这首已经在队列里了，可以再点一次。</p>}
       <div class="sheet-actions">
         <button class="btn primary block" onClick={() => add(false)}>点歌，排到最后</button>

@@ -5,6 +5,7 @@ import homektv.core.Engine
 import homektv.core.JsonStore
 import homektv.core.MediaProvider
 import homektv.core.NewPipeSearch
+import homektv.core.NewPipeStreams
 import homektv.core.Player
 import homektv.core.PlayerListener
 import homektv.core.PreparedMedia
@@ -36,11 +37,13 @@ fun main(args: Array<String>) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val store = JsonStore(data)
-    val engine = Engine(scope, SimProvider(), SimPlayer(scope, songSeconds), store)
+    val provider = SimProvider()
+    val engine = Engine(scope, provider, SimPlayer(scope, songSeconds), store)
     val charts = Charts(File(data, "charts"), { store.history() })
     val assets = { path: String -> File(web, path).takeIf { it.isFile && it.canonicalPath.startsWith(web.canonicalPath) }?.readBytes() }
 
-    startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets), port)
+    val streams = NewPipeStreams()
+    startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets, streams::audio, provider), port)
     println("Home KTV dev server: http://localhost:$port  (web files from ${web.absolutePath})")
     Thread.currentThread().join()
 }
@@ -52,8 +55,13 @@ private class SimProvider : MediaProvider {
             onProgress(percent)
             delay(300)
         }
+        cached += song.videoId
         return PreparedMedia(song.videoId, "sim://${song.videoId}.mp4", "sim://${song.videoId}.m4a")
     }
+
+    private val cached = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    override suspend fun cacheInfo() = homektv.core.CacheInfo(cached.size, cached.size * 30_000_000L)
+    override suspend fun clearCache(): homektv.core.CacheInfo { cached.clear(); return cacheInfo() }
 }
 
 /** Pretends to play: advances a position once a second and reports the end. */

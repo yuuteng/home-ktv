@@ -69,3 +69,10 @@ export function pitchLabel(pitch: number): string {
   if (pitch === 0) return "原调";
   return pitch > 0 ? `比原调高 ${pitch} 个半音` : `比原调低 ${-pitch} 个半音`;
 }
+
+/** 1536000 -> "1.5 MB". Song caches are megabytes to gigabytes, so nothing smaller is shown. */
+export function formatSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}

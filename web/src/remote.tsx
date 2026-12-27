@@ -1,8 +1,10 @@
+import { useEffect, useState } from "preact/hooks";
 import { api } from "./api";
 import { Header, type Ctx } from "./app";
 import { Icon } from "./icons";
 import { Bar } from "./songs";
-import { pitchLabel } from "./util";
+import type { CacheInfo } from "./types";
+import { formatSize, pitchLabel } from "./util";
 
 const MIN_PITCH = -6;
 const MAX_PITCH = 6;
@@ -10,6 +12,24 @@ const MAX_PITCH = 6;
 export function RemoteTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void }) {
   const { now, pitch, volume } = ctx.state;
   const playing = now?.phase === "PLAYING";
+  const [cache, setCache] = useState<CacheInfo | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  // Re-read when the song changes: by then another download has usually finished.
+  useEffect(() => {
+    api.cache().then(setCache).catch(() => setCache(null));
+  }, [now?.item.id]);
+
+  const clear = () => {
+    setConfirming(false);
+    api
+      .clearCache()
+      .then((left) => {
+        setCache(left);
+        ctx.toast("已清理电视上下载的歌曲");
+      })
+      .catch((e: Error) => ctx.toast(e.message || "清理失败", "error"));
+  };
 
   return (
     <div class="content">
@@ -67,6 +87,23 @@ export function RemoteTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => voi
           <Icon name="plus" size={24} />
         </button>
       </div>
+
+      <h2 class="section">设置</h2>
+      <div class="setting">
+        <div class="setting-text">
+          <span class="setting-title">电视上下载的歌曲</span>
+          <span class="hint">{cache ? `${cache.songs} 首，占用 ${formatSize(cache.bytes)}。满 4 GB 会自动删最久没唱的。` : "读取中…"}</span>
+        </div>
+        {confirming ? (
+          <div class="setting-confirm">
+            <button class="btn primary" onClick={clear}>确认清理</button>
+            <button class="btn outline" onClick={() => setConfirming(false)}>取消</button>
+          </div>
+        ) : (
+          <button class="btn outline" disabled={!cache || cache.songs === 0} onClick={() => setConfirming(true)}>清理缓存</button>
+        )}
+      </div>
+      <p class="hint">正在唱的和排队中的歌不会被删。清理后再点同一首歌需要重新下载。</p>
     </div>
   );
 }

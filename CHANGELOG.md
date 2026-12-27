@@ -25,14 +25,23 @@
 - `.gitattributes`：统一用 LF 换行。
 - 在 PC 的 Android TV 模拟器（Android 14，x86，`I:\android-sdk\avd\ktv_tv`）上实测电视应用：真实搜索、yt-dlp 真实下载（一首歌约 5 秒）、ExoPlayer 合并播放 1080p、自然播完接下一首、遥控器按键、队列面板、待机页"最近唱过"。手机页的 5 个端到端测试对着模拟器里的应用也全部通过（`KTV_URL=http://localhost:8081 pnpm e2e`，需先 `adb forward tcp:8081 tcp:8080`）。
 - `YtDlpProvider` 和 `ExoPlayerAdapter` 把下载失败、播放失败的原因写进 logcat（标签 `YtDlpProvider`、`ExoPlayerAdapter`）。之前引擎只提示"已跳过"，日志里看不到原因。
+- **真机调试（2026-12-27，TCL 电视，Android 14，32 位 ARM）。** 安装、启动、yt-dlp 首次更新、搜索、下载、1080p 硬解播放（MediaTek 解码器）、遥控器按键（暂停、继续、升调、重唱、切歌、队列面板）全部通过。从点歌到开播约 6 秒。
+- `NewPipeStreams`（`core`）：用 NewPipeExtractor 取视频和音频的地址，按 1 MB 分段、每个文件 4 段并行下载，文件名和 yt-dlp 的一致（`<id>.f<itag>.<ext>`），下载完才改成正式文件名。联网测试增加一项真实下载。
+- 手机试听：歌曲操作弹层里的"试听"按钮，只在这台手机上播放这首歌的声音。服务器新增 `GET /api/preview/{videoId}`，由电视中转音频并透传 Range。
+- 清理缓存：遥控页新增"设置"区，显示电视上下载了几首歌、占多少空间，"清理缓存"需点两次确认；正在唱的和排队中的歌不删。服务器新增 `GET /api/cache`、`POST /api/cache/clear`，`MediaProvider` 新增 `cacheInfo()`、`clearCache()`。
 
 ### 修复
+
+- **电视上点歌后要等约 90 秒才开播。** 现象：进度一直是 0%，约 85 秒后才开始下载，下载本身只要几秒；第二首同样慢。原因：yt-dlp 每首歌都要用 QuickJS 解一次 YouTube 的 JavaScript 校验，在这台 32 位 ARM 电视上一次约 70 秒，再加 Python 启动和解析约 13 秒。打开 yt-dlp 缓存没有改善，不需要 JavaScript 的客户端类型全部返回 403 或没有格式。修复：改用 NewPipeExtractor 取地址、应用自己下载，yt-dlp 只在这条路失败时才用（见 ADR 0002 1.0.0）。实测降到约 6 秒。
 
 - **yt-dlp 运行时损坏后无法恢复。** 现象：下载立即失败，logcat 报 `CANNOT LINK EXECUTABLE ".../libpython.so": file offset for the library "libandroid-support.so" >= file size: 0 >= 0`。原因：设备在解压或更新 Python 时异常断电（这次是模拟器崩溃），文件被留成 0 字节；`youtubedl-android` 只在目录不存在时才解压，所以不会自己修复。修复：启动时检查运行时目录，发现 0 字节的 `.so` 或 `yt-dlp` 就整目录删除并重新解压。已在模拟器上人为清空一个文件验证。
 - **运行时重新解压后一直用旧版 yt-dlp。** 现象：下载报 `Your yt-dlp version (2025.11.12) is older than 90 days` 和 `ERROR: 'NoneType' object has no attribute 'lower'`，而日志显示 `yt-dlp update: ALREADY_UP_TO_DATE, version 2026.12.12`。原因：APK 里自带的 yt-dlp 是 2025.11.12，解不了现在的 YouTube；库把"已下载的版本号"记在自己的 SharedPreferences（`youtubedl-android`）里，磁盘上的文件被换回旧版后记录没变，于是认为不需要更新。修复：删除运行时目录时一并清掉这份记录；另外下载失败时强制重新下载 yt-dlp（忽略库的记录，每小时最多一次）并重试一次。已在模拟器上验证：失败 → 更新 → 重试 → 开始播放。
 - **第一首歌被预下载拖慢。** 现象：连点四首时，第一首 15 秒内没开始播。原因：当前歌和后两首同时下载，抢带宽。修复：当前歌下完开始播之后，才开始预下载后面的歌。
 
 ### 变更
+
+- 播放时左下角只留二维码，去掉"扫码点歌"四个字（用户要求）。
+- ADR 0002 升到 1.0.0、0003 升到 1.0.0，状态改为已接受，写入真机实测数据。ADR 0010：预览改为只播声音的试听。
 
 - ADR 0008 升到 1.1.0：流行榜和歌手清单改用 Apple Music 公开榜单接口（实测内地、台湾、香港各返回 50 首），不再全部人工整理。
 - ADR 0004 升到 1.1.0：持久化从 Room 改为 JSON 文件。原因：数据量小，且同一份代码要能在 PC 上测试。同时补充了模块划分。

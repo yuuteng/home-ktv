@@ -5,7 +5,9 @@ import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import homektv.core.CacheInfo
 import homektv.core.MediaProvider
+import homektv.core.NewPipeStreams
 import homektv.core.PreparedMedia
 import homektv.core.Song
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +18,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Downloads songs to the TV's own storage with the bundled yt-dlp and keeps them as a cache.
+ * Downloads songs to the TV's own storage and keeps them as a cache.
+ *
+ * A song is first fetched through [fast] (NewPipeExtractor), which takes seconds. Only when
+ * that fails does the bundled yt-dlp run: it is far slower on this TV, over a minute per song,
+ * but it updates itself and so keeps working after YouTube changes something.
  *
  * yt-dlp is asked for a video stream plus an audio stream. With no ffmpeg on the device it
  * cannot merge them and leaves two files, "<id>.f<format>.<ext>", which is exactly what the
@@ -26,6 +32,7 @@ class YtDlpProvider(
     private val context: Context,
     scope: CoroutineScope,
     private val dir: File,
+    private val fast: NewPipeStreams,
     private val maxBytes: Long = 4L * 1024 * 1024 * 1024,
 ) : MediaProvider {
 
@@ -57,14 +64,28 @@ class YtDlpProvider(
         }
 
     private suspend fun download(song: Song, onProgress: (Int) -> Unit): PreparedMedia = withContext(Dispatchers.IO) {
-        ready.await()
         cached(song.videoId)?.let { files ->
             files.forEach { it.setLastModified(System.currentTimeMillis()) }
             onProgress(100)
             return@withContext files.toMedia(song.videoId)
         }
 
-        partials(song.videoId).forEach { it.delete() }
+        filesFor(song.videoId).forEach { it.delete() }
+        try {
+            val started = System.currentTimeMillis()
+            fast.download(song.videoId, dir, onProgress)
+            val files = cached(song.videoId) ?: error("no file after the download")
+            Log.i(TAG, "fetched ${song.videoId} in ${System.currentTimeMillis() - started} ms: ${files.joinToString { "${it.name} ${it.length() / 1024} KB" }}")
+            evict()
+            return@withContext files.toMedia(song.videoId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "fast download of ${song.videoId} failed; falling back to yt-dlp", e)
+            filesFor(song.videoId).forEach { it.delete() }
+        }
+
+        ready.await()
         val request = YoutubeDLRequest("https://www.youtube.com/watch?v=${song.videoId}").apply {
             addOption("--no-playlist")
             addOption("--no-mtime")
@@ -90,10 +111,20 @@ class YtDlpProvider(
 
     override fun retain(videoIds: Set<String>) { retained = videoIds }
 
+    override suspend fun cacheInfo(): CacheInfo = withContext(Dispatchers.IO) {
+        val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        CacheInfo(files.map { it.name.substringBefore('.') }.distinct().size, files.sumOf { it.length() })
+    }
+
+    override suspend fun clearCache(): CacheInfo = withContext(Dispatchers.IO) {
+        // Songs that are playing or waiting stay: deleting them would stop the party.
+        dir.listFiles()?.filter { it.isFile && it.name.substringBefore('.') !in retained }?.forEach { it.delete() }
+        Log.i(TAG, "song cache cleared by a singer")
+        cacheInfo()
+    }
+
     private fun filesFor(videoId: String): List<File> =
         dir.listFiles { f -> f.isFile && f.name.startsWith("$videoId.") }?.toList().orEmpty()
-
-    private fun partials(videoId: String) = filesFor(videoId).filter { it.isPartial() }
 
     /** The finished files for a song, or null if it is not fully downloaded. */
     private fun cached(videoId: String): List<File>? {

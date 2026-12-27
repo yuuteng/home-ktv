@@ -6,6 +6,7 @@ import homektv.core.Charts
 import homektv.core.Engine
 import homektv.core.JsonStore
 import homektv.core.NewPipeSearch
+import homektv.core.NewPipeStreams
 import homektv.core.ServerDeps
 import homektv.core.startServer
 import kotlinx.coroutines.CoroutineScope
@@ -32,12 +33,13 @@ class KtvApp : Application() {
         val data = File(filesDir, "data")
         store = JsonStore(data)
         player = ExoPlayerAdapter(this)
-        val provider = YtDlpProvider(this, scope, File(filesDir, "songs"))
+        val streams = NewPipeStreams()
+        val provider = YtDlpProvider(this, scope, File(filesDir, "songs"), streams)
         engine = Engine(scope, provider, player, store)
 
         val charts = Charts(File(data, "charts"), { store.history() })
         val assets = { path: String -> runCatching { assets.open("web/$path").use { it.readBytes() } }.getOrNull() }
-        runCatching { startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets), SERVER_PORT) }
+        runCatching { startServer(ServerDeps(engine, NewPipeSearch(), charts, store, assets, streams::audio, provider), SERVER_PORT) }
             .onFailure { Log.e("KtvApp", "could not start the web server on port $SERVER_PORT", it) }
     }
 }

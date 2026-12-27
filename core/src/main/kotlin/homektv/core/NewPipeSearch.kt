@@ -19,7 +19,7 @@ import java.net.URI
  */
 class NewPipeSearch : SongSearch {
 
-    init { ensureInit() }
+    init { ensureNewPipe() }
 
     override suspend fun search(query: String): List<Song> = withContext(Dispatchers.IO) {
         val extractor = ServiceList.YouTube.getSearchExtractor(query, listOf("videos"), "")
@@ -46,16 +46,16 @@ class NewPipeSearch : SongSearch {
     private fun videoId(url: String): String? =
         Regex("[?&]v=([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
 
-    companion object {
-        @Volatile private var initialised = false
+}
 
-        @Synchronized
-        private fun ensureInit() {
-            if (initialised) return
-            NewPipe.init(HttpDownloader, Localization("zh", "CN"), ContentCountry("TW"))
-            initialised = true
-        }
-    }
+@Volatile private var newPipeReady = false
+
+/** NewPipeExtractor is set up once per process, whichever part of the app needs it first. */
+@Synchronized
+internal fun ensureNewPipe() {
+    if (newPipeReady) return
+    NewPipe.init(HttpDownloader, Localization("zh", "CN"), ContentCountry("TW"))
+    newPipeReady = true
 }
 
 /** The HTTP client NewPipeExtractor asks its host to provide. */
