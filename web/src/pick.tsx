@@ -23,13 +23,21 @@ export function PickTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void 
   const [mode, setMode] = useState<SearchMode>("伴奏");
 
   useEffect(() => {
-    const onPop = (e: PopStateEvent) => setView((e.state?.view as View) ?? { name: "home" });
+    const onPop = (e: PopStateEvent) => {
+      const next = (e.state?.view as View) ?? { name: "home" };
+      setView(next);
+      // The search box shows what the visible results are for, and is empty on the home view.
+      setQuery(next.name === "results" ? next.q : "");
+    };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
 
   const go = (next: View) => {
-    history.pushState({ view: next }, "");
+    // Searching again from the results replaces them. Stacking every search would make
+    // "back" walk through all of them before reaching the previous view.
+    if (view.name === "results" && next.name === "results") history.replaceState({ view: next }, "");
+    else history.pushState({ view: next }, "");
     setView(next);
     document.querySelector(".screen")?.scrollTo(0, 0);
   };

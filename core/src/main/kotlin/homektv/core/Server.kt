@@ -135,13 +135,15 @@ fun Application.ktvModule(deps: ServerDeps) {
                 // YouTube answers a request for a whole file with an occasional 403 or a stalled
                 // connection, but serves 1 MB pieces reliably. So whatever range the phone asks
                 // for is fetched from YouTube piece by piece.
-                fun pieceEnd(start: Long, last: Long?) = minOf(start + PREVIEW_PIECE - 1, last ?: Long.MAX_VALUE)
+                fun pieceEnd(start: Long, last: Long?, size: Long = PREVIEW_PIECE) = minOf(start + size - 1, last ?: Long.MAX_VALUE)
+                // The first piece is small so the phone gets its first bytes, and a picture, sooner.
+                val firstEnd = pieceEnd(from, askedEnd, PREVIEW_FIRST_PIECE)
                 var stream = resolve(id, video, false)
-                var first = runCatching { fetchPiece(stream.url, from, pieceEnd(from, askedEnd)) }.getOrNull()
+                var first = runCatching { fetchPiece(stream.url, from, firstEnd) }.getOrNull()
                 if (first == null) {
                     // An address can be bad from the start; a new lookup usually gives a good one.
                     stream = resolve(id, video, true)
-                    first = fetchPiece(stream.url, from, pieceEnd(from, askedEnd))
+                    first = fetchPiece(stream.url, from, firstEnd)
                 }
                 val total = first.total
                 val end = minOf(askedEnd ?: (total - 1), total - 1)
@@ -219,6 +221,7 @@ fun Application.ktvModule(deps: ServerDeps) {
 }
 
 private const val PREVIEW_PIECE = 1024L * 1024
+private const val PREVIEW_FIRST_PIECE = 256L * 1024
 
 private class Piece(val bytes: ByteArray, val total: Long)
 

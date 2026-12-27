@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import { Header, type Ctx } from "./app";
 import { Icon } from "./icons";
@@ -69,7 +69,31 @@ export function QueueTab({ ctx, onNickname }: { ctx: Ctx; onNickname: () => void
 }
 
 /** The waiting songs, reorderable by dragging the grip at the left of each row. */
-function QueueList({ queue, ctx }: { queue: QueueItem[]; ctx: Ctx }) {
+function QueueList({ queue: fromTv, ctx }: { queue: QueueItem[]; ctx: Ctx }) {
+  // After a drop the new order is shown at once, without waiting for the TV to confirm it.
+  // Otherwise the row jumps back to where it was and then forward again a moment later.
+  const [localOrder, setLocalOrder] = useState<string[] | null>(null);
+  const [settling, setSettling] = useState(false);
+  const tvOrder = fromTv.map((i) => i.id).join(",");
+  const sameSongs = localOrder !== null && localOrder.length === fromTv.length && localOrder.every((id) => fromTv.some((i) => i.id === id));
+  const queue = sameSongs ? localOrder!.map((id) => fromTv.find((i) => i.id === id)!) : fromTv;
+
+  useEffect(() => {
+    if (localOrder === null) return;
+    // The TV has caught up, or the queue changed under us: its order is the truth again.
+    if (!sameSongs || tvOrder === localOrder.join(",")) return setLocalOrder(null);
+    // If the move never reached the TV, fall back to what the TV says.
+    const timer = setTimeout(() => setLocalOrder(null), 3000);
+    return () => clearTimeout(timer);
+  }, [tvOrder, localOrder, sameSongs]);
+
+  useEffect(() => {
+    if (!settling) return;
+    // Rows must not animate from their dragged offsets to the new layout: they are already there.
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => setSettling(false)));
+    return () => cancelAnimationFrame(frame);
+  }, [settling]);
+
   const [drag, setDrag] = useState<{ id: string; from: number; offset: number } | null>(null);
   const startY = useRef(0);
   const target = drag ? dropIndex(drag.from, drag.offset, ROW, queue.length) : -1;
@@ -84,12 +108,18 @@ function QueueList({ queue, ctx }: { queue: QueueItem[]; ctx: Ctx }) {
   };
   const onUp = () => {
     if (!drag) return;
-    if (target !== drag.from) ctx.run(() => api.move(drag.id, target));
+    if (target !== drag.from) {
+      const ids = queue.map((i) => i.id);
+      ids.splice(target, 0, ids.splice(drag.from, 1)[0]);
+      setLocalOrder(ids);
+      ctx.run(() => api.move(drag.id, target));
+    }
+    setSettling(true);
     setDrag(null);
   };
 
   return (
-    <ol class="q-list">
+    <ol class={settling ? "q-list settling" : "q-list"}>
       {queue.map((item, index) => {
         const dragging = drag?.id === item.id;
         const y = drag ? (dragging ? drag.offset : shiftFor(index, drag.from, target, ROW)) : 0;
