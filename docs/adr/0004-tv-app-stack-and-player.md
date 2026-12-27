@@ -1,7 +1,7 @@
 # 0004 电视端用 Kotlin + Compose for TV + Media3 ExoPlayer
 
 - 状态：已接受
-- 版本：1.0.0
+- 版本：1.1.0
 - 日期：2026-12-27
 
 ## 背景
@@ -15,7 +15,7 @@
 - 语言 Kotlin，单 Activity，界面用 Compose for TV。
 - 播放用 Media3 ExoPlayer，视频和音频两个本地文件用 `MergingMediaSource` 合并。
 - 升降调用 `PlaybackParameters` 的 pitch 实时处理，每半音乘以 2^(1/12)，速度不变。
-- 持久化用 Room：队列、历史、收藏、缓存索引。
+- 持久化用 JSON 文件：队列和点歌历史各一个文件，放在应用的数据目录里。收藏存在手机浏览器本地，不上传到电视。
 - 二维码用 ZXing 生成。
 - 应用在前台时保持屏幕常亮。
 
@@ -29,11 +29,18 @@
 
 ## 理由
 
+- 数据量很小（一个队列，最多几千条历史），整文件重写比数据库简单，而且同一份代码能在 PC 上测试。Room 只能在 Android 上跑。
 - ExoPlayer 是原生播放器，没有浏览器的自动播放限制，直接走硬件解码。
 - 实时变调不需要转码。PiKaraoke 变调要用 ffmpeg 重新转码，要等。
 
 ## 后果
 
 - 变调的音质取决于 ExoPlayer 内置的算法，待第 0 阶段试听。
-- PC 上目前没有 JDK 和 Android SDK，开工前要安装。
+- 队列、状态机、服务器接口、搜索、榜单放在不依赖 Android 的 `core` 模块里，PC 上用 `devserver` 模块跑起来（下载和播放是模拟的），电视应用 `app` 只实现下载和播放两个接口。
+- 开发工具装在 `I:\android-sdk`（JDK 21、Android SDK、Gradle）。Kotlin 用 2.5.0：NewPipeExtractor v0.27.2 是用它编译的，更低的版本读不了它的类。
 - 电视是 32 位 ARM，PC 上的模拟器跑不了内嵌的 yt-dlp。播放、解码、遥控器相关的测试必须在真电视上做，通过 adb 安装。
+
+## 修订记录
+
+- 1.1.0（2026-12-27）：持久化从 Room 改为 JSON 文件；补充 `core` / `devserver` / `app` 的模块划分和工具版本。
+- 1.0.0（2026-12-27）：初版。

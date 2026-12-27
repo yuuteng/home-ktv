@@ -1,0 +1,36 @@
+package homektv.core
+
+/** Local files for one song. Video and audio are separate so the TV never has to mux them. */
+data class PreparedMedia(val videoId: String, val videoPath: String, val audioPath: String?)
+
+/** Gets a song onto local storage. The TV implements this with yt-dlp; tests and the PC dev server fake it. */
+interface MediaProvider {
+    /** Returns once the song is fully on disk. [onProgress] gets 0..100 and may be called from any thread. */
+    suspend fun prepare(song: Song, onProgress: (Int) -> Unit): PreparedMedia
+
+    /** Video ids that are playing or queued; the provider must not evict these from its cache. */
+    fun retain(videoIds: Set<String>) {}
+}
+
+interface PlayerListener {
+    fun onEnded(videoId: String)
+    fun onProgress(videoId: String, positionMs: Long, durationMs: Long)
+    fun onError(videoId: String, message: String)
+}
+
+/** The thing that actually shows video. All methods are called from the engine's single thread. */
+interface Player {
+    fun setListener(listener: PlayerListener)
+    fun play(media: PreparedMedia, pitch: Int, volume: Int)
+    fun pause()
+    fun resume()
+    fun restart()
+    fun stop()
+    fun setPitch(semitones: Int)
+    fun setVolume(percent: Int)
+}
+
+interface SongSearch {
+    suspend fun search(query: String): List<Song>
+    suspend fun suggest(query: String): List<String>
+}

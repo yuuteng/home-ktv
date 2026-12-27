@@ -15,6 +15,14 @@
 - 建立项目文档：11 篇架构决策记录（`docs/adr/`），覆盖原生应用路线、取流、播放策略、技术栈、手机点歌页、队列规则、昵称、推荐歌单、视觉、搜索与预览、开发阶段。
 - 建立本更新日志和 `CLAUDE.md`，定下"每次提交都更新日志"的规则。
 
+- 工程骨架：Gradle 多模块（`core`、`devserver`），版本目录 `gradle/libs.versions.toml`，Gradle wrapper 8.14.9。
+- `core` 模块：数据模型；队列与播放状态机 `Engine`（先到先得、顶歌、移动、打乱、清空、切歌、暂停、重唱、升降调、音量、预下载后两首、下载失败自动跳过并在轮到时重试一次、重启后恢复队列）；JSON 文件存储；标题标签与搜索关键词拼接；榜单（Apple Music 三个地区、内置清单、"家里常唱"）；NewPipeExtractor 搜索与联想；Ktor 服务器（REST 接口、WebSocket 推送完整状态、点歌页静态文件）。
+- `devserver` 模块：在 PC 上运行真实的引擎、服务器、搜索和榜单，下载和播放用模拟实现，供点歌页开发和测试。
+- 测试：`core` 31 个单元测试。另有 3 个联网测试（`gradlew :core:test -Pnetwork`），2026-12-27 实测 YouTube 搜索返回 20 条、联想 8 条、三个榜单各 50 首。
+
 ### 变更
 
 - ADR 0008 升到 1.1.0：流行榜和歌手清单改用 Apple Music 公开榜单接口（实测内地、台湾、香港各返回 50 首），不再全部人工整理。
+- ADR 0004 升到 1.1.0：持久化从 Room 改为 JSON 文件。原因：数据量小，且同一份代码要能在 PC 上测试。同时补充了模块划分。
+- ADR 0008 升到 1.2.0：歌手清单不再由地区榜生成。原因：地区榜反映的是当地人在听什么，内地榜前几名是周杰伦和孙燕姿，据此生成"内地歌手"会标错。
+- Kotlin 从原定的 2.2 改为 2.5.0。现象：编译报 `Module was compiled with an incompatible version of Kotlin. The binary version of its metadata is 2.5.0, expected version is 2.2.0`。原因：NewPipeExtractor v0.27.2 用 Kotlin 2.5 编译。
